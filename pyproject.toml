@@ -1,0 +1,72 @@
+[build-system]
+requires      = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name            = "jiuwen-atm"
+version         = "1.3.4"
+description     = "Autonomous Topology Mutation for multi-agent LLM systems"
+readme          = "README.md"
+requires-python = ">=3.11"
+license         = { text = "MIT" }
+authors = [
+    { name = "Bronislav Sidik", email = "slava.sidik@huawei.com" },
+    { name = "Chaya Levi",      email = "chaya.levi@huawei.com" },
+    { name = "Nizzan Kimhi",    email = "nizzan.kimhi@huawei.com" },
+]
+keywords = [
+    "multi-agent systems", "LLM", "runtime topology mutation",
+    "agent factorisation", "AI safety",
+]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.26,<3.0",
+    "pydantic>=2.0,<3.0",
+    "openai>=1.50.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.21",
+]
+ui = [
+    "rich>=13.0",
+]
+schema = [
+    "jsonschema>=4.0",
+]
+all = [
+    "pytest>=8.0", "pytest-asyncio>=0.21",
+    "rich>=13.0", "jsonschema>=4.0",
+]
+
+[project.urls]
+Repository = "https://github.com/sidikbro/jiuwen_atm"
+Issues     = "https://github.com/sidikbro/jiuwen_atm/issues"
+
+# ── Package discovery ──────────────────────────────────────────────────────────
+# Standard nested layout: project root contains tests/, paper/, atm_acm/, etc.
+# The package itself lives in ./jiuwen_atm/ and is found via auto-discovery.
+[tool.setuptools.packages.find]
+where   = ["."]
+include = ["jiuwen_atm*"]
+exclude = ["tests*", "paper*", "atm_acm*"]
+
+# Ship the bundled JSON config (it's package data, not source code)
+[tool.setuptools.package-data]
+"jiuwen_atm" = ["config/*.json"]
+
+# ── pytest ─────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths       = ["tests"]
+python_files    = ["test_*.py"]
+python_classes  = ["Test*"]
+python_functions = ["test_*"]
+asyncio_mode    = "auto"

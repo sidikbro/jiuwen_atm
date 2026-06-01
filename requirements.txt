@@ -1,0 +1,38 @@
+# JiuwenSwarm ATM — Python dependencies
+#
+# Install with:
+#     pip install -r requirements.txt
+#
+# Categories are organised by why each dep is needed. Optional deps are
+# wrapped in try/except in the code so the project runs without them.
+
+# ── Core (required) ──────────────────────────────────────────────────────────
+numpy>=1.26,<3.0                # arithmetic, percentile, all telemetry math
+pydantic>=2.0,<3.0              # schemas (factoriser output, repair response)
+openai>=1.50.0                  # LLM client (DeepSeek API speaks OpenAI format)
+
+# ── Testing ──────────────────────────────────────────────────────────────────
+pytest>=8.0                     # test runner
+pytest-asyncio>=0.21            # used by test_rails.py for async rail tests
+
+# ── Optional: prettier demo output ───────────────────────────────────────────
+# showcase.py uses rich for boxes/tables; falls back to plain prints if absent
+rich>=13.0
+
+# ── Optional: tool-schema validation in ToolRepairRail ───────────────────────
+# Used only when a JSON schema is supplied to validate the LLM repair proposal
+jsonschema>=4.0
+
+# ── Optional: PyCharm remote debugging ───────────────────────────────────────
+# Only loaded when PYCHARM_DEBUG=1; safe to omit on non-PyCharm machines.
+# Uncomment the next line if you debug via PyCharm Pro:
+# pydevd-pycharm>=243.0
+
+# ── Optional: bib-verification spreadsheet output ────────────────────────────
+# Only needed for the AGENTS.md-style reference checker.
+# openpyxl>=3.1
+
+# ── NOT on PyPI: openjiuwen ──────────────────────────────────────────────────
+# The runtime backbone. Not pip-installable today; obtain from your internal
+# source. rails/base_compat.py falls back to stub interfaces if openjiuwen
+# isn't importable, so the unit tests pass without it.

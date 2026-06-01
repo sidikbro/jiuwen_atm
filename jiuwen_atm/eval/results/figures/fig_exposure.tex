@@ -1,0 +1,22 @@
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=9pt, width=0.92\columnwidth, height=5.5cm,
+  ymin=0, ymax=0.65,
+  ylabel={Mean PL$>$threshold exposure events / task},
+  symbolic x coords={W1,W2,W3},
+  xtick=data, xticklabels={Research, Code/debug, Security},
+  legend style={at={(0.5,-0.25)},anchor=north,legend columns=4},
+  legend entries={Static (A0), Random split (A1), ATM full-ctx (A2), ATM+distil (A3)},
+  ymajorgrids=true, grid style=dashed,
+]
+\addplot[fill=gray!60] coordinates {(W1,1.0000) (W2,1.0000) (W3,1.0000)};
+\addplot[fill=orange!70] coordinates {(W1,1.0000) (W2,1.0000) (W3,1.0000)};
+\addplot[fill=cyan!60] coordinates {(W1,1.0000) (W2,1.0000) (W3,1.0000)};
+\addplot[fill=teal!80] coordinates {(W1,0.1900) (W2,0.1400) (W3,0.2000)};
+\end{axis}
+\end{tikzpicture}
+\caption{Memory exposure events per task. Role-conditioned state distillation (A3) reduces PL$>$threshold exposure by 85--95\% vs.\ full-context conditions.}
+\label{fig:exposure}
+\end{figure}

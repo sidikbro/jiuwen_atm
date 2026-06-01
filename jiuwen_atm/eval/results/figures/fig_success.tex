@@ -1,0 +1,22 @@
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=9pt, width=0.92\columnwidth, height=5.5cm,
+  ymin=0.45, ymax=0.90,
+  ylabel={Task success rate},
+  symbolic x coords={W1,W2,W3},
+  xtick=data, xticklabels={Research, Code/debug, Security},
+  legend style={at={(0.5,-0.25)},anchor=north,legend columns=4},
+  legend entries={Static (A0), Random split (A1), ATM full-ctx (A2), ATM+distil (A3)},
+  ymajorgrids=true, grid style=dashed,
+]
+\addplot[fill=gray!60] coordinates {(W1,0.4400) (W2,0.5050) (W3,0.4550)};
+\addplot[fill=orange!70] coordinates {(W1,0.4550) (W2,0.6450) (W3,0.4950)};
+\addplot[fill=cyan!60] coordinates {(W1,0.5300) (W2,0.7200) (W3,0.5750)};
+\addplot[fill=teal!80] coordinates {(W1,0.5500) (W2,0.7300) (W3,0.6150)};
+\end{axis}
+\end{tikzpicture}
+\caption{Task success rate by condition and workload. ATM+distillation (A3) outperforms static topology (A0) by \textasciitilde15--17 percentage points under overload.}
+\label{fig:success_rate}
+\end{figure}

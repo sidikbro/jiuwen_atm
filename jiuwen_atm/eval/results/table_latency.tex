@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\caption{Rail hot-path latency (microseconds). Measured on a single CPU core with MockLLMClient (removes API latency from the measurement). The HARD repair path includes one mock LLM call.}
+\label{tab:latency}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Rail \& path} & \textbf{Mean} & \textbf{p50} & \textbf{p95} & \textbf{p99} & \textbf{Max} \\
+\midrule
+ToolRepairRail.before\_tool\_call (passthrough) & 90.6 & 82.8 & 130.4 & 155.3 & 979.4 \\
+ToolRepairRail.before\_tool\_call (SOFT, no LLM) & 104.6 & 94.2 & 155.5 & 189.9 & 1686.3 \\
+ToolRepairRail.before\_tool\_call (HARD, MockLLM) & 181.9 & 122.0 & 201.7 & 257.6 & 34941.4 \\
+MemoryGuardRail.before\_model\_call (no redaction) & 198.2 & 184.8 & 256.5 & 303.8 & 1285.2 \\
+MemoryGuardRail.before\_model\_call (1 PL4 redaction) & 176.3 & 163.6 & 226.5 & 262.6 & 2047.0 \\
+\bottomrule
+\end{tabular}
+\end{table}

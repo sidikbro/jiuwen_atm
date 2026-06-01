@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\caption{Ablation of Bottleneck Index signals on W1 ($N=100$). Each row removes one signal from $B_i$. $\Delta$ = change relative to full system. $H_i$ (role entropy) shows the largest impact on trigger recall, validating it as the key novel signal.}
+\label{tab:ablation}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Signal removed} & \textbf{Trigger recall} & \textbf{$\Delta$ recall} & \textbf{Success} & \textbf{$\Delta$ success} \\
+\midrule
+None \textbf{(full A3)} & \textbf{1.000} & --- & \textbf{0.550} & --- \\
+H$_i$ (role entropy) & 0.826 & -0.174 & 0.500 & -0.050 \\
+E$_i$ (error rate) & 0.915 & -0.085 & 0.519 & -0.031 \\
+Q$_i$ (queue depth) & 0.951 & -0.049 & 0.545 & -0.005 \\
+W$_i$ (wait time) & 0.966 & -0.035 & 0.536 & -0.014 \\
+C$_i$ (ctx thrash) & 0.946 & -0.054 & 0.533 & -0.017 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+*.cover
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*~
+
+# Conda/venv
+.venv/
+venv/
+env/
+
+# Eval outputs (regenerated; track table_*.tex if you want them in git but not the bulky JSON)
+jiuwen_atm/eval/results/real/
+jiuwen_atm/eval/results/pooled/
+jiuwen_atm/eval/results/a4_live_trigger/
+jiuwen_atm/eval/results/bi_ablation/
+jiuwen_atm/eval/results/w4/
+jiuwen_atm/eval/results/topology_profiles/
+jiuwen_atm/eval/results/*.json
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.synctex.gz
+paper/*.fdb_latexmk
+paper/*.fls
+atm_acm/*.aux
+atm_acm/*.log
+atm_acm/*.out
+atm_acm/*.bbl
+atm_acm/*.blg
+atm_acm/*.toc
+atm_acm/*.synctex.gz
+
+# OS
+.DS_Store
+Thumbs.db
