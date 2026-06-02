@@ -7,6 +7,7 @@ by BottleneckIndex.
 from __future__ import annotations
 import math, threading, time
 from collections import defaultdict, deque
+from jiuwen_atm import config
 from dataclasses import dataclass, field
 from typing import Deque
 from jiuwen_atm.models import AgentMetrics
@@ -21,13 +22,31 @@ _ACTION_CATEGORIES = {
 
 @dataclass
 class _Window:
-    queue_depths:   Deque[float] = field(default_factory=lambda: deque(maxlen=100))
-    context_events: Deque[str]   = field(default_factory=lambda: deque(maxlen=100))
-    tool_outcomes:  Deque[bool]  = field(default_factory=lambda: deque(maxlen=100))
-    action_types:   Deque[str]   = field(default_factory=lambda: deque(maxlen=100))
-    retry_flags:    Deque[bool]  = field(default_factory=lambda: deque(maxlen=100))
-    wait_times:     Deque[float] = field(default_factory=lambda: deque(maxlen=100))
+    queue_depths:   Deque[float] = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    context_events: Deque[str]   = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    tool_outcomes:  Deque[bool]  = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    action_types:   Deque[str]   = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    retry_flags:    Deque[bool]  = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    wait_times:     Deque[float] = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
 
+
+
+# Role-entropy strategy: callable mapping a sequence of action labels to a
+# scalar "role diversity" score. Default = Shannon entropy over action types.
+# Injectable so deployments can use a different notion of "role" (semantic
+# role, API role, cost-tier role) without forking the telemetry.
+from typing import Callable, Sequence
+RoleEntropyStrategy = Callable[[Sequence[str]], float]
+
+
+def shannon_role_entropy(actions: Sequence[str]) -> float:
+    if not actions:
+        return 0.0
+    counts: dict[str, int] = {}
+    for a in actions:
+        counts[a] = counts.get(a, 0) + 1
+    n = len(actions)
+    return -sum((c / n) * math.log2(c / n) for c in counts.values() if c > 0)
 
 class AgentTelemetry:
     """Central signal collector. One instance per JiuwenSwarm runtime."""
@@ -35,9 +54,10 @@ class AgentTelemetry:
     _MAX_Q = 20.0; _MAX_W = 10.0
     _MAX_H = math.log2(len({"io_fetch","compute","reasoning","file_op","code_exec","other"}))
 
-    def __init__(self):
+    def __init__(self, entropy_fn: RoleEntropyStrategy | None = None):
         self._windows: dict[str, _Window] = defaultdict(_Window)
         self._lock = threading.Lock()
+        self._entropy_fn = entropy_fn or shannon_role_entropy
 
     def record_tool_call(self, agent_id: str, tool_name: str,
                          success: bool, is_retry: bool = False) -> None:
@@ -62,7 +82,7 @@ class AgentTelemetry:
             queue_depth=self._mean(w.queue_depths),
             context_thrash=len(w.context_events)/100.0,
             tool_error_rate=self._err_rate(w.tool_outcomes),
-            role_entropy=self._entropy(w.action_types),
+            role_entropy=self._entropy_fn(list(w.action_types)),
             retry_loop_rate=sum(w.retry_flags)/len(w.retry_flags) if w.retry_flags else 0.0,
             cross_agent_wait=self._mean(w.wait_times),
             tick=tick,

@@ -1,73 +1,94 @@
 {
   "_comment": "Single source of truth for all ATM constants and configuration. Values here are imported by jiuwen_atm/config.py and exposed as typed module-level constants. Override via environment variables for the LLM section, or via jiuwen_atm.config.load_overrides() for experiments.",
-
   "bottleneck_index": {
     "_comment": "Six-signal Bottleneck Index. Weights sum to 1.0 by convention but the BottleneckIndex implementation does not enforce normalisation.",
     "weights": {
-      "alpha": 0.20, "_alpha": "queue depth (Q_i)",
-      "beta":  0.15, "_beta":  "context thrash (C_i)",
-      "gamma": 0.20, "_gamma": "tool error rate (E_i)",
-      "delta": 0.20, "_delta": "role entropy (H_i)",
-      "eps":   0.15, "_eps":   "retry loop rate (R_i)",
-      "zeta":  0.10, "_zeta":  "cross-agent wait (W_i)"
+      "alpha": 0.2,
+      "_alpha": "queue depth (Q_i)",
+      "beta": 0.15,
+      "_beta": "context thrash (C_i)",
+      "gamma": 0.2,
+      "_gamma": "tool error rate (E_i)",
+      "delta": 0.2,
+      "_delta": "role entropy (H_i)",
+      "eps": 0.15,
+      "_eps": "retry loop rate (R_i)",
+      "zeta": 0.1,
+      "_zeta": "cross-agent wait (W_i)"
     },
-    "warmup_ticks":              20,
-    "trigger_k":                 3,
-    "tau_percentile":            95.0,
-    "max_queue_depth":           20,
-    "max_cross_agent_wait":      10,
-    "b_values_deque_maxlen":     500
+    "warmup_ticks": 20,
+    "trigger_k": 3,
+    "tau_percentile": 95.0,
+    "max_queue_depth": 20,
+    "max_cross_agent_wait": 10,
+    "b_values_deque_maxlen": 500
   },
-
   "atm_pipeline": {
-    "validation_window_w":       5,
-    "cooldown_base_tasks":       10,
-    "cooldown_max_tasks":        160,
-    "cooldown_doubling":         true
+    "validation_window_w": 5,
+    "cooldown_base_tasks": 10,
+    "cooldown_max_tasks": 160,
+    "cooldown_doubling": true
   },
-
   "tool_repair_rail": {
-    "confidence_threshold":      0.75,
-    "repair_budget_tokens":      512,
-    "isolated_context_tokens":   512
+    "confidence_threshold": 0.75,
+    "repair_budget_tokens": 512,
+    "isolated_context_tokens": 512,
+    "unknown_confidence_threshold": 0.9,
+    "semantic_check_enabled": false,
+    "context_examples_max": 5
   },
-
   "memory_guard_rail": {
     "_comment": "Trust caps: maximum PL that an endpoint of the given category may receive.",
     "trust_caps": {
-      "cloud_public":  1,
+      "cloud_public": 1,
       "cloud_trusted": 2,
-      "local":         4
+      "local": 4
     },
-    "pl_levels":                 [0, 1, 2, 3, 4]
+    "pl_levels": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
-
   "llm": {
     "_comment": "Environment variables override the JSON values for: LLM_MODEL, LLM_BASE_URL, LLM_TEMPERATURE, DEEPSEEK_API_KEY/OPENAI_API_KEY.",
-    "model":                     "deepseek-chat",
-    "base_url":                  "https://api.deepseek.com",
-    "temperature":               0.7,
-    "judge_temperature":         0.1,
-    "max_tokens_default":        1024,
-    "request_timeout_s":         60
+    "model": "deepseek-chat",
+    "base_url": "https://api.deepseek.com",
+    "temperature": 0.7,
+    "judge_temperature": 0.1,
+    "max_tokens_default": 1024,
+    "request_timeout_s": 60
   },
-
   "benchmark": {
-    "default_n":                 30,
-    "default_seed":              42,
-    "alt_seed":                  123,
-    "workloads":                 ["W1", "W2", "W3"],
-    "conditions":                ["A0", "A1", "A2", "A3"]
+    "default_n": 30,
+    "default_seed": 42,
+    "alt_seed": 123,
+    "workloads": [
+      "W1",
+      "W2",
+      "W3"
+    ],
+    "conditions": [
+      "A0",
+      "A1",
+      "A2",
+      "A3"
+    ]
   },
-
   "paths": {
     "_comment": "All paths are relative to the package root (jiuwen_atm/). Created on first use.",
-    "results_dir":               "eval/results",
-    "results_real_dir":          "eval/results/real",
-    "results_pooled_dir":        "eval/results/pooled",
-    "results_bi_ablation_dir":   "eval/results/bi_ablation",
-    "results_a4_dir":            "eval/results/a4_live_trigger",
-    "results_w4_dir":            "eval/results/w4",
-    "topology_profiles_dir":     "eval/results/topology_profiles"
+    "results_dir": "eval/results",
+    "results_real_dir": "eval/results/real",
+    "results_pooled_dir": "eval/results/pooled",
+    "results_bi_ablation_dir": "eval/results/bi_ablation",
+    "results_a4_dir": "eval/results/a4_live_trigger",
+    "results_w4_dir": "eval/results/w4",
+    "topology_profiles_dir": "eval/results/topology_profiles"
+  },
+  "telemetry": {
+    "window_size": 100,
+    "_comment": "Sliding window (number of recent events) over which signals are averaged. Larger = smoother but slower to react to genuine overload; smaller = twitchier. BI sees these time-averaged values, not instantaneous ones."
   }
 }

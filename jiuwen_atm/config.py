@@ -65,6 +65,9 @@ _trr = _DEFAULTS["tool_repair_rail"]
 REPAIR_CONFIDENCE_THRESHOLD: float = _trr["confidence_threshold"]
 REPAIR_BUDGET_TOKENS: int = _trr["repair_budget_tokens"]
 REPAIR_ISOLATED_CONTEXT_TOKENS: int = _trr["isolated_context_tokens"]
+REPAIR_UNKNOWN_THRESHOLD: float = _trr.get("unknown_confidence_threshold", 0.90)
+REPAIR_SEMANTIC_CHECK: bool = _trr.get("semantic_check_enabled", False)
+REPAIR_CONTEXT_EXAMPLES_MAX: int = _trr.get("context_examples_max", 5)
 
 _mgr = _DEFAULTS["memory_guard_rail"]
 TRUST_CAPS: dict[str, int] = {k: v for k, v in _mgr["trust_caps"].items()
@@ -88,6 +91,9 @@ LLM_REQUEST_TIMEOUT_S: int = _llm["request_timeout_s"]
 # Benchmark
 # ──────────────────────────────────────────────────────────────────────────────
 _bm = _DEFAULTS["benchmark"]
+_tel = _DEFAULTS.get("telemetry", {})
+TELEMETRY_WINDOW_SIZE: int = _tel.get("window_size", 100)
+
 BENCHMARK_DEFAULT_N: int = _bm["default_n"]
 BENCHMARK_DEFAULT_SEED: int = _bm["default_seed"]
 BENCHMARK_ALT_SEED: int = _bm["alt_seed"]
