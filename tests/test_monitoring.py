@@ -72,3 +72,119 @@ class TestTelemetry:
         t.record_tool_call("a", "write_file", success=True)
         m2 = t.snapshot("a")
         assert m2.role_entropy > m1.role_entropy
+
+
+class TestSignalCoverage:
+    """Regression tests: every one of the six BI signals must contribute.
+    Guards against the operator-precedence bug that silently dropped the
+    retry (eps) and cross_agent_wait (zeta) terms."""
+
+    def _metric(self, **kw):
+        from jiuwen_atm.models import AgentMetrics
+        base = dict(agent_id="a", queue_depth=0, context_thrash=0.0,
+                    tool_error_rate=0.0, role_entropy=0.0,
+                    retry_loop_rate=0.0, cross_agent_wait=0.0, tick=0)
+        base.update(kw)
+        return AgentMetrics(**base)
+
+    def test_queue_signal_contributes(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(queue_depth=20)) > 0
+
+    def test_context_thrash_signal_contributes(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(context_thrash=1.0)) > 0
+
+    def test_tool_error_signal_contributes(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(tool_error_rate=1.0)) > 0
+
+    def test_role_entropy_signal_contributes(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(role_entropy=2.0)) > 0
+
+    def test_retry_signal_contributes(self):
+        """Regression: eps term was dropped by ternary precedence bug."""
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(retry_loop_rate=1.0)) > 0
+
+    def test_cross_agent_wait_signal_contributes(self):
+        """Regression: zeta term was dropped by ternary precedence bug."""
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.compute(self._metric(cross_agent_wait=10.0)) > 0
+
+    def test_all_six_signals_sum(self):
+        """Full-overload metric should sum close to the total weight mass."""
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        m = self._metric(queue_depth=20, context_thrash=1.0, tool_error_rate=1.0,
+                         role_entropy=bi._MAX_H, retry_loop_rate=1.0,
+                         cross_agent_wait=10.0)
+        b = bi.compute(m)
+        w = bi.w
+        expected = w.alpha + w.beta + w.gamma + w.delta + w.eps + w.zeta
+        assert abs(b - expected) < 1e-9, f"got {b}, expected {expected}"
+
+
+class TestFalsePositiveRate:
+    """Closes the FP-rate gap: normal (non-overload) load must not trigger,
+    even after warmup calibrates tau. Complements the existing tests that
+    only verify triggering UNDER overload."""
+
+    def _bi(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        return BottleneckIndex(warmup_tasks=20, trigger_k=3)
+
+    def _metric(self, **kw):
+        from jiuwen_atm.models import AgentMetrics
+        base = dict(agent_id="a", queue_depth=2, context_thrash=0.05,
+                    tool_error_rate=0.02, role_entropy=0.5,
+                    retry_loop_rate=0.02, cross_agent_wait=0.5, tick=0)
+        base.update(kw)
+        return AgentMetrics(**base)
+
+    def test_steady_normal_load_does_not_trigger(self):
+        import random
+        bi = self._bi()
+        rng = random.Random(0)
+        # Warmup with mild, realistic variance (not a flat baseline)
+        for _ in range(20):
+            m = self._metric(queue_depth=2 + rng.randint(0, 2),
+                             tool_error_rate=0.02 + rng.random() * 0.05)
+            bi.record("a", bi.compute(m))
+        tau = bi.tau("a")
+        # Now feed 30 ticks of the SAME normal load — should never sustain-trigger
+        triggers = 0
+        for _ in range(30):
+            m = self._metric(queue_depth=2 + rng.randint(0, 2),
+                             tool_error_rate=0.02 + rng.random() * 0.05)
+            b = bi.compute(m)
+            bi.record("a", b)
+            r = bi.report("a", b, tau, m)
+            if r.should_mutate:
+                triggers += 1
+        assert triggers == 0, f"normal load falsely triggered {triggers} times (tau={tau:.4f})"
+
+    def test_single_spike_does_not_trigger(self):
+        """One overload tick surrounded by normal load must not trigger
+        (K=3 sustain rejects transients)."""
+        bi = self._bi()
+        for _ in range(20):
+            bi.record("a", bi.compute(self._metric()))
+        tau = bi.tau("a")
+        # normal, normal, SPIKE, normal — consecutive should never reach 3
+        seq = [self._metric(), self._metric(),
+               self._metric(queue_depth=20, tool_error_rate=0.9, role_entropy=2.5),
+               self._metric(), self._metric()]
+        fired = False
+        for m in seq:
+            b = bi.compute(m)
+            r = bi.report("a", b, tau, m)
+            fired = fired or r.should_mutate
+        assert not fired, "a single transient spike should not trigger mutation"

@@ -6,6 +6,7 @@ Mutation fires only after K=3 consecutive ticks above τ.
 This prevents transient spikes from triggering unnecessary restructuring.
 """
 from __future__ import annotations
+import logging
 import math
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -37,13 +38,18 @@ class _AgentHistory:
     tau_snapshot: float = 0.9      # baseline threshold, frozen at warmup completion
 
 
+logger = logging.getLogger(__name__)
+
+
 class BottleneckIndex:
     _MAX_Q = 20.0; _MAX_W = 10.0
+    WARMUP_CV_MIN = 0.05   # min coeff-of-variation for a trustworthy warmup
     _MAX_H = math.log2(len({"io_fetch","compute","reasoning","file_op","code_exec","other"}))
 
     def __init__(self, weights: IndexWeights | None = None,
-                 warmup_tasks: int = 50, trigger_k: int = 3,
-                 tau_pct: float = 95.0):
+                 warmup_tasks: int = config.BI_WARMUP_TICKS,
+                 trigger_k: int = config.BI_TRIGGER_K,
+                 tau_pct: float = config.BI_TAU_PERCENTILE):
         self.w = weights or IndexWeights()
         self.warmup_tasks = warmup_tasks
         self.trigger_k = trigger_k
@@ -52,12 +58,14 @@ class BottleneckIndex:
 
     def compute(self, m: AgentMetrics) -> float:
         w = self.w
-        return (w.alpha * min(m.queue_depth/self._MAX_Q, 1.0)
-              + w.beta  * min(m.context_thrash, 1.0)
-              + w.gamma * m.tool_error_rate
-              + w.delta * min(m.role_entropy/self._MAX_H, 1.0) if self._MAX_H else 0.0
-              + w.eps   * m.retry_loop_rate
-              + w.zeta  * min(m.cross_agent_wait/self._MAX_W, 1.0))
+        role_term = (w.delta * min(m.role_entropy / self._MAX_H, 1.0)
+                     if self._MAX_H else 0.0)
+        return (w.alpha * min(m.queue_depth / self._MAX_Q, 1.0)
+                + w.beta  * min(m.context_thrash, 1.0)
+                + w.gamma * m.tool_error_rate
+                + role_term
+                + w.eps   * m.retry_loop_rate
+                + w.zeta  * min(m.cross_agent_wait / self._MAX_W, 1.0))
 
     def record(self, agent_id: str, b: float) -> None:
         h = self._hist[agent_id]
@@ -66,7 +74,21 @@ class BottleneckIndex:
             h.warmup_done = True
             # Freeze tau at p95 of warmup window. Sustained overload would
             # otherwise re-calibrate tau upward and prevent triggering.
-            h.tau_snapshot = float(np.percentile(list(h.b_values), self.tau_pct))
+            warm = list(h.b_values)
+            h.tau_snapshot = float(np.percentile(warm, self.tau_pct))
+            # Warmup-representativeness check: if the warmup window had almost
+            # no variance, tau is calibrated against an unrealistically calm
+            # baseline and will over-trigger under normal production load.
+            warm_std = float(np.std(warm))
+            warm_mean = float(np.mean(warm)) or 1e-9
+            if warm_std / warm_mean < self.WARMUP_CV_MIN:
+                logger.warning(
+                    "Agent %s: warmup B_i had very low variance "
+                    "(cv=%.3f < %.2f); tau=%.4f may be calibrated against an "
+                    "unrealistically calm baseline and over-trigger under "
+                    "normal load. Consider a longer or more representative "
+                    "warmup.", agent_id, warm_std / warm_mean,
+                    self.WARMUP_CV_MIN, h.tau_snapshot)
 
     def warmup_done(self, agent_id: str) -> bool:
         return self._hist[agent_id].warmup_done
