@@ -66,6 +66,30 @@ def max_pl_for_trust(trust: str) -> PLLevel:
     return _TRUST_MAX_PL.get(trust, PLLevel.SESSION_LOW)
 
 
+from abc import ABC, abstractmethod
+
+
+class PLClassifier(ABC):
+    """Pluggable privacy-level classifier (extensibility Layer 2).
+
+    Layer 1 (config-driven regex patterns) covers the common case via
+    RegexPLClassifier. Advanced users implement this ABC to plug in a
+    fundamentally different classifier (e.g. a fine-tuned small model,
+    a multi-stage or context-aware classifier) and pass it to
+    MemoryGuardRail(classifier=...)."""
+
+    @abstractmethod
+    def classify(self, span: "MemorySpan") -> PLLevel: ...
+
+
+class RegexPLClassifier(PLClassifier):
+    """Default classifier: regex patterns from the module tables (which can be
+    sourced from config/defaults.json). Wraps the existing classify_span."""
+
+    def classify(self, span: "MemorySpan") -> PLLevel:
+        return classify_span(span)
+
+
 def _infer_type(content: str) -> str:
     cl = content.lower()
     for t, ps in _SPAN_TYPE_MAP:
@@ -96,10 +120,12 @@ class MemoryGuardRail(DeepAgentRail):
     priority = 70
 
     def __init__(self, trust_level: str = "cloud_public",
-                 event_log: EventLog | None = None):
+                 event_log: EventLog | None = None,
+                 classifier: "PLClassifier | None" = None):
         super().__init__()
         self._trust = trust_level
         self._log = event_log or InMemoryEventLog()
+        self._classifier = classifier or RegexPLClassifier()
 
     async def before_model_call(self, ctx) -> None:
         parts = prompt_parts(ctx)
@@ -112,7 +138,7 @@ class MemoryGuardRail(DeepAgentRail):
 
         for part in parts:
             span = MemorySpan(content=part)
-            pl = classify_span(span)
+            pl = self._classifier.classify(span)
             if pl <= max_allowed:
                 safe.append(part)
             else:
