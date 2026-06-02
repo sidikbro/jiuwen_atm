@@ -54,8 +54,11 @@ class TestFailureClassification:
     def test_pattern_cannot_parse(self):
         assert _classify("RuntimeError", "cannot parse response") == "hard"
 
-    def test_unknown_defaults_to_soft(self):
-        assert _classify("SomeError", "something happened") == "soft"
+    def test_unknown_returns_unknown(self):
+        # Behavior change: unrecognised exceptions are now a distinct UNKNOWN
+        # tier (still repair-attempted, but at a higher confidence gate),
+        # not silently treated as soft.
+        assert _classify("SomeError", "something happened") == "unknown"
 
 
 # ── Feature A: ToolRepairRail ─────────────────────────────────────────────────
@@ -233,3 +236,18 @@ class TestMemoryGuardRail:
         tricky = "This is public info: api_key = sk-totally-public-123"
         result = rail.guard_span(tricky, "local")
         assert "sk-totally-public-123" not in result
+
+
+class TestUnknownTier:
+    """Tests for the UNKNOWN exception tier (BIR Ext.1)."""
+
+    def test_runtime_error_unknown_summary_is_unknown(self):
+        from jiuwen_atm.rails.tool_repair_rail import _classify
+        # RuntimeError with a non-arg-looking summary → unknown (not hard, not soft)
+        assert _classify("WeirdCustomError", "the flux capacitor flickered") == "unknown"
+
+    def test_unknown_tier_uses_higher_gate(self):
+        from jiuwen_atm.rails.tool_repair_rail import (
+            ToolRepairRail, REPAIR_UNKNOWN_THRESHOLD, REPAIR_THRESHOLD)
+        # The unknown gate must be strictly stricter than the hard gate
+        assert REPAIR_UNKNOWN_THRESHOLD > REPAIR_THRESHOLD

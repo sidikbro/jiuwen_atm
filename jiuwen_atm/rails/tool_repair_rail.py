@@ -35,6 +35,7 @@ from jiuwen_atm.monitoring.event_log import EventLog, InMemoryEventLog
 logger = logging.getLogger(__name__)
 
 REPAIR_THRESHOLD = config.REPAIR_CONFIDENCE_THRESHOLD
+REPAIR_UNKNOWN_THRESHOLD = config.REPAIR_UNKNOWN_THRESHOLD
 REPAIR_MAX_TOKENS = config.REPAIR_BUDGET_TOKENS
 
 _HARD_TYPES = frozenset({
@@ -55,11 +56,15 @@ _HARD_PATTERNS = [
 
 
 def _classify(exc_type: str, exc_summary: str) -> str:
+    """Three-way classification. UNKNOWN is the long tail: not provably
+    transient (soft) nor a recognised arg problem (hard). We still attempt
+    repair on UNKNOWN, but demand a higher confidence (see config
+    unknown_confidence_threshold), so the worst case stays fail-equal."""
     if exc_type in _SOFT_TYPES: return "soft"
     if exc_type in _HARD_TYPES: return "hard"
     for p in _HARD_PATTERNS:
         if re.search(p, exc_summary.lower()): return "hard"
-    return "soft"
+    return "unknown"
 
 
 class _RepairResponse(BaseModel):
@@ -76,8 +81,17 @@ Do not invent values. Do not add fields not in the schema."""
 _REPAIR_USER = """Tool schema: {schema}
 Failed args: {failed}
 Exception: {exc_type}
-Summary: {exc_summary}
+Summary: {exc_summary}{examples}
 Produce corrected arguments."""
+
+_SEMANTIC_SYS = """You verify that a corrected tool call still serves the
+original intent. Output ONLY JSON: {"preserves_intent": bool, "why": str}."""
+
+_SEMANTIC_USER = """Original (failed) args: {failed}
+Corrected args: {corrected}
+Tool: {tool}
+Does the correction preserve the original intent (same goal, just fixed
+formatting/values), or does it change what the call is trying to do?"""
 
 
 class ToolRepairRail(DeepAgentRail):
@@ -92,7 +106,12 @@ class ToolRepairRail(DeepAgentRail):
         self._llm = llm_client
         self._log = event_log or InMemoryEventLog()
         self._threshold = repair_threshold
+        self._unknown_threshold = REPAIR_UNKNOWN_THRESHOLD
         self._max_tokens = max_tokens
+        self._semantic_check = config.REPAIR_SEMANTIC_CHECK
+        self._ctx_examples_max = config.REPAIR_CONTEXT_EXAMPLES_MAX
+        # context-aware repair: per-(agent,tool) ring of recent successful args
+        self._recent_success: dict[tuple, list[dict]] = {}
 
     async def before_tool_call(self, ctx) -> None:
         """In test mode: reads exception_type set on stub.
@@ -109,13 +128,20 @@ class ToolRepairRail(DeepAgentRail):
                              reason="soft_failure", tool=tool_name(ctx))
             return
 
+        # UNKNOWN exceptions: still attempt repair, but demand stronger
+        # evidence (higher confidence) since we cannot prove they are
+        # arg-fixable. Worst case remains fail-equal-to-baseline.
+        gate = self._unknown_threshold if tier == "unknown" else self._threshold
+
         self._log.record("tool_repair_attempt", agent_id=aid,
-                         tool=tool_name(ctx), exc=exc_t)
+                         tool=tool_name(ctx), exc=exc_t, tier=tier, gate=gate)
 
         args = tool_args(ctx)
         schema = args.pop("_schema", {}) if "_schema" in args else {}
+        examples = self._recent_success.get((aid, tool_name(ctx)), [])
         repaired = await self._repair(tool_name(ctx), schema, args,
-                                      exc_t, exception_summary(ctx))
+                                      exc_t, exception_summary(ctx),
+                                      gate=gate, examples=examples)
         if repaired:
             set_corrected_args(ctx, repaired["args"])
             self._log.record("tool_repair_success", agent_id=aid,
@@ -125,25 +151,43 @@ class ToolRepairRail(DeepAgentRail):
                              tool=tool_name(ctx))
 
     async def after_tool_call(self, ctx) -> None:
-        """Record outcome for telemetry."""
+        """Record outcome for telemetry + remember successful arg shapes so
+        future repairs on the same (agent, tool) can be context-aware."""
         succeeded = not exception_type(ctx)
+        if succeeded:
+            key = (agent_id(ctx), tool_name(ctx))
+            ring = self._recent_success.setdefault(key, [])
+            args = tool_args(ctx)
+            if isinstance(args, dict):
+                ring.append({k: v for k, v in args.items() if k != "_schema"})
+                if len(ring) > self._ctx_examples_max:
+                    ring.pop(0)
         self._log.record("tool_call_outcome", agent_id=agent_id(ctx),
                          tool=tool_name(ctx), success=succeeded,
                          repair_applied=is_repair_applied(ctx))
 
-    async def _repair(self, tname, schema, failed, exc_t, exc_s) -> dict | None:
+    async def _repair(self, tname, schema, failed, exc_t, exc_s,
+                      gate: float | None = None,
+                      examples: list[dict] | None = None) -> dict | None:
+        gate = gate if gate is not None else self._threshold
+        ex_block = ""
+        if examples:
+            ex_block = ("\nRecent SUCCESSFUL calls to this tool (use as a guide "
+                        "for valid arg shapes):\n"
+                        + json.dumps(examples[-self._ctx_examples_max:], indent=2))
         user = _REPAIR_USER.format(
             schema=json.dumps(schema, indent=2),
             failed=json.dumps(failed, indent=2),
-            exc_type=exc_t, exc_summary=exc_s[:300])
+            exc_type=exc_t, exc_summary=exc_s[:300], examples=ex_block)
         try:
             resp: _RepairResponse = self._llm.complete_structured(
                 _REPAIR_SYS, user, _RepairResponse, self._max_tokens)
         except LLMClientError as e:
             logger.warning("Repair LLM call failed: %s", e)
             return None
-        if resp.confidence < self._threshold:
+        if resp.confidence < gate:
             return None
+        # Structural validation (schema)
         try:
             import jsonschema
             if schema:
@@ -151,4 +195,24 @@ class ToolRepairRail(DeepAgentRail):
         except Exception as e:
             logger.warning("Repaired args failed schema validation: %s", e)
             return None
+        # Optional semantic-preservation gate
+        if self._semantic_check:
+            if not self._preserves_intent(tname, failed, resp.corrected_args):
+                logger.info("Repair rejected: does not preserve intent")
+                return None
         return {"args": resp.corrected_args, "confidence": resp.confidence}
+
+    def _preserves_intent(self, tname, failed, corrected) -> bool:
+        """Optional 2nd gate: does the corrected call still serve the original
+        intent? Best-effort; on any error we fail OPEN (allow), because the
+        structural + confidence gates already passed."""
+        try:
+            user = _SEMANTIC_USER.format(
+                failed=json.dumps(failed), corrected=json.dumps(corrected), tool=tname)
+            resp = self._llm.complete_text(_SEMANTIC_SYS, user, max_tokens=200)
+            import json as _json
+            data = _json.loads(resp.strip().strip("`"))
+            return bool(data.get("preserves_intent", True))
+        except Exception as e:
+            logger.debug("Semantic check inconclusive (%s); allowing", e)
+            return True
