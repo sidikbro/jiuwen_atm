@@ -2,7 +2,7 @@
 
 **Final status:** `committed`
 **Total events:** 22
-**Wall time:** 0.01s
+**Wall time:** 178.27s
 
 ## Pipeline phases observed
 
@@ -27,4 +27,4 @@
 - **overload_state**: `b_i=0.3393`, `tau=0.02`, `role_entropy=1.9244`, `tool_error_rate=0.3`, `queue_depth=8.5`
 - **shadow_pass_complete**: `contract_id=`, `I3_satisfied=True`
 - **coordinator_wrapper_applied**: `parent_agent_id=Research_Agent`, `parent_agent_type=coordinator_node`, `parent_tools=[]`, `sub_agents=['Research_Scraper', 'Research_Synthesiser']`, `routing_policy=sequential_pipeline`, `a2a_address_preserved=True`
-- **validation_window_complete**: `committed=True`, `profile_id=mc_1780215548_72f265`
+- **validation_window_complete**: `committed=True`, `profile_id=mc_1780398643_9bab48`

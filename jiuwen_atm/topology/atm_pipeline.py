@@ -96,7 +96,12 @@ class ATMPipeline:
         report = self._bi.report(aid, b, tau, metrics)
 
         if not report.should_mutate:
-            return MutationResult(reason=f"B_i={b:.3f} <= tau={tau:.3f}")
+            if b <= tau:
+                reason = f"B_i={b:.3f} <= tau={tau:.3f}"
+            else:
+                reason = (f"B_i={b:.3f} > tau={tau:.3f}, sustaining "
+                          f"{report.consecutive_ticks_above_tau}/{self._bi.trigger_k}")
+            return MutationResult(reason=reason)
 
         self._log.record("bottleneck_detected", agent_id=aid,
                          b_i=b, tau=tau, signals=report.dominant_signals)
