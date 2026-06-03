@@ -91,6 +91,8 @@ def ablation_signal_impact(results_a3: list[TaskResult]) -> dict[str, dict]:
     E_i (error rate) is not yet elevated — typically the EARLY overload phase.
     """
     mutated = [r for r in results_a3 if r.mutation_fired]
+    if not results_a3:
+        return {}   # A3 not in this run; ablation is not applicable
     base_recall = len(mutated) / max(len(results_a3), 1)
     base_success = aggregate(results_a3)["success_rate"]
     base_exposure = aggregate(results_a3)["exposure_mean"]

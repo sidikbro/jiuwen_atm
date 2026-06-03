@@ -30,7 +30,9 @@ def make_ctx(tool_name="search", exc_type="", exc_summary="",
 
 
 def run(coro):
-    return asyncio.get_event_loop().run_until_complete(coro)
+    # asyncio.run creates a fresh loop and is robust to other tests closing
+    # the default loop (the old get_event_loop() path broke under test ordering).
+    return asyncio.run(coro)
 
 
 # ── Feature A: failure classification ────────────────────────────────────────

@@ -393,16 +393,21 @@ def run_real_benchmark(n_tasks: int = 30, conditions=None, seed: int = 42,
                   f"success={agg['success_rate']:.3f}±{agg['success_ci95']:.3f}, "
                   f"exposure={agg['exposure_mean']:.3f}")
 
-    a3_w1 = [r for r in all_results if r.condition=="A3" and r.workload=="W1"]
-    ablations = ablation_signal_impact(a3_w1)
-
     REAL_DIR = RESULTS_DIR / "real"
     REAL_DIR.mkdir(exist_ok=True)
+    # Write the core results FIRST, so a subset run (no A3) never loses output.
     (REAL_DIR / "summary.json").write_text(json.dumps(summary, indent=2))
     (REAL_DIR / "all_results.json").write_text(
         json.dumps([asdict(r) for r in all_results], indent=2))
     (REAL_DIR / "table_main.tex").write_text(write_table_main(summary))
-    (REAL_DIR / "table_ablation.tex").write_text(write_table_ablation(ablations))
+
+    # Ablation is only meaningful when A3 was run.
+    a3_w1 = [r for r in all_results if r.condition == "A3" and r.workload == "W1"]
+    ablations = ablation_signal_impact(a3_w1)
+    if ablations:
+        (REAL_DIR / "table_ablation.tex").write_text(write_table_ablation(ablations))
+    else:
+        print("\n  (ablation table skipped — condition A3 not in this run)")
 
     print(f"\n  Real results written to {REAL_DIR}/")
     print(f"{'═'*62}\n")

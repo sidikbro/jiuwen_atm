@@ -1,0 +1,23 @@
+{
+  "atm_memory_guard": {
+    "name": "atm_memory_guard",
+    "class_name": "MemoryGuardRail",
+    "enabled": true,
+    "description": "ATM memory-privacy redaction (regex, no LLM)",
+    "priority": 70
+  },
+  "atm_tool_repair": {
+    "name": "atm_tool_repair",
+    "class_name": "ToolRepairRail",
+    "enabled": true,
+    "description": "ATM tool-call diagnostic repair (LLM-backed)",
+    "priority": 60
+  },
+  "atm_monitor": {
+    "name": "atm_monitor",
+    "class_name": "ATMMonitorRail",
+    "enabled": true,
+    "description": "ATM Bottleneck-Index monitor + Monte Carlo mutation trigger",
+    "priority": 40
+  }
+}
