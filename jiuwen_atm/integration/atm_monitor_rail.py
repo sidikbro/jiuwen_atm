@@ -45,6 +45,13 @@ class ATMMonitorRail(DeepAgentRail):
         success = not exception_type(ctx)
 
         self._tel.record_tool_call(aid, tname, success=success)
+        # Optional signals if the runtime exposes them on ctx:
+        qd = getattr(ctx, "queue_depth", None)
+        if qd is not None:
+            self._tel.record_queue_depth(aid, int(qd))
+        wt = getattr(ctx, "wait_time", None)
+        if wt is not None:
+            self._tel.record_wait_time(aid, float(wt))
         m = self._tel.snapshot(aid, tick=self._tick)
         b = self._bi.compute(m)
         self._bi.record(aid, b)

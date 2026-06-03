@@ -121,6 +121,40 @@ This silently changes behaviour based on an optional dep. Decide: fail-open
 *(Found 2026-06-01 while rebuilding the sandbox — a repair test failed only
 because jsonschema was absent.)*
 
+### HEADLINE MLSys EXPERIMENT — W5: a workload where split quality matters
+
+**Why:** Three independent results (A1≈A2, A5≈A2, A5 can be < A1) show that on
+W2 — a linearly-decomposable pipeline — split quality is irrelevant: any 2-way
+partition works, so neither the factoriser nor Monte Carlo selection beats
+random. To show split quality CAN matter (and that ATM's selection machinery
+earns its cost), build a workload with genuine tool interdependencies where a
+bad split FAILS the task.
+
+**Integrity guardrails (do NOT skip):**
+- Motivate the dependencies from a real agent task, not from what the factoriser
+  happens to produce. Realistic, not gerrymandered.
+- Pre-register the hypothesis: "split quality matters when tool-dependency
+  density is high." Report the result either way — including if factoriser still
+  ties random.
+- Keep W2 in the paper. The honest claim is the SCOPING one: split quality is
+  irrelevant on linearly-decomposable workloads and matters only under tool
+  interdependence. Stronger and more defensible than "we always win."
+
+**Concrete W5 design (starting point):**
+- Tools: fetch_a, fetch_b, validate, transform, join, write_db, rollback, notify
+- Dependencies: transform consumes validate's output; join needs both fetches;
+  rollback MUST co-locate with write_db (transactional safety); notify fires only
+  on write_db success.
+- Expectation: a random split breaks >=1 dependency most of the time -> low A1;
+  a dependency-aware split -> high A2/A5; the ablation finally separates.
+
+**Selection-noise fixes that GATE this experiment** (else W=5 is too noisy even here):
+- B8 variance-aware shadow window: shadow until top-2 CI is narrow (cap ~15).
+  At W=5 the selector could not resolve a ~13pp difference — it was noise on W2.
+- Tie-break bias: MonteCarloTopologySelector.select() returns the FIRST argmax,
+  and the factoriser candidate is added first, so ties ALWAYS go to the factoriser
+  — silently making A5 == A2. Break ties by diversity or randomly.
+
 ### v3+ (research-scale)
 
 **B15. Mutation rollback after commit** — keep the old topology, periodically
