@@ -90,5 +90,11 @@
   "telemetry": {
     "window_size": 100,
     "_comment": "Sliding window (number of recent events) over which signals are averaged. Larger = smoother but slower to react to genuine overload; smaller = twitchier. BI sees these time-averaged values, not instantaneous ones."
+  },
+  "mc_selector": {
+    "num_candidates": 4,
+    "include_random": true,
+    "shadow_window": 5,
+    "_comment": "Monte Carlo topology selection: K candidates shadow-evaluated, empirical argmax committed. num_candidates bounds shadow-evaluation cost."
   }
 }

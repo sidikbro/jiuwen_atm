@@ -144,9 +144,12 @@ class RealTaskRunner:
         self.failure_rates = tool_failure_rates
         self.seed = seed
         self.verbose = verbose
+        self._selected_split = None  # A5: chosen by Monte Carlo selection
 
     def run(self, n: int = 30) -> list[TaskResult]:
         templates = templates_by_workload(self.wl.name)
+        if self.cond == "A5":
+            self._selected_split = self._select_split_mc(templates)
         results = []
         for i in range(n):
             template = templates[i % len(templates)]
@@ -204,33 +207,81 @@ class RealTaskRunner:
         # Determine the split for this condition
         if self.cond == "A1":
             split = self._random_split(self.wl.agent_tools, run_seed)
+        elif self.cond == "A5":
+            # Monte Carlo: split selected once per (cond, workload) in run()
+            split = self._selected_split or dict(self.wl.child_split)
         else:  # A2, A3
             split = dict(self.wl.child_split)
 
-        # Run children sequentially
+        distill = (self.cond == "A3")
+        verdict, total_exposure, all_turns = self._run_split_core(
+            template, split, distill, run_seed)
+
+        return self._build_result(task_id, template, verdict, total_exposure,
+                                  all_turns, mutation_fired=True)
+
+    def _select_split_mc(self, templates):
+        """A5: generate K candidate splits, shadow-evaluate each on a window of
+        W tasks (paired — same templates), commit the empirical argmax. Reuses
+        the same task-running machinery the measured tasks use."""
+        from jiuwen_atm.topology.mc_selector import (
+            MonteCarloTopologySelector, Candidate)
+        from jiuwen_atm import config
+
+        sel = MonteCarloTopologySelector(
+            num_candidates=config.MC_NUM_CANDIDATES,
+            include_random=config.MC_INCLUDE_RANDOM,
+            rng_seed=self.seed)
+        # candidate pool: the factoriser (canned) split + random fills
+        cands = sel.generate_candidates(
+            list(self.wl.agent_tools),
+            factoriser_splits=[dict(self.wl.child_split)])
+
+        W = min(config.MC_SHADOW_WINDOW, len(templates))
+        shadow = templates[:W]
+
+        def score(split):
+            wins = 0
+            for j, tmpl in enumerate(shadow):
+                verdict, _, _ = self._run_split_core(
+                    tmpl, split, distill=False, run_seed=self.seed + 1000 + j)
+                wins += 1 if verdict.success else 0
+            return wins / max(1, len(shadow))
+
+        res = sel.select(cands, score_fn=score)
+        if self.verbose:
+            print(f"  [A5/{self.wl.name}] selected '{res.winner.label}' "
+                  f"(shadow success={res.winner.score:.2f}, "
+                  f"pool diversity={res.pool_diversity:.2f})")
+        return res.winner.split
+
+    def _run_split_core(self, template, split, distill, run_seed):
+        """Run a given split on a template; return (verdict, exposure, turns).
+        Shared by measured tasks and the A5 Monte-Carlo selection phase."""
+        log = InMemoryEventLog()
+        tools = ToolStubs(seed=run_seed, failure_rate=self.failure_rates)
+        memory_rail = MemoryGuardRail(trust_level="cloud_public", event_log=log)
+        repair_rail = ToolRepairRail(llm_client=self.llm, event_log=log)
+
         accumulated_output = ""
         all_turns: list[AgentTurn] = []
         last_answer = ""
         total_exposure = 0
 
         for child_idx, (role_name, role_tools) in enumerate(split.items()):
-            # Memory visibility for this child
-            if self.cond == "A3":
+            if distill:
                 child_memory_specs = self._distill_memory(role_name, role_tools,
                                                           template.seed_memory)
             else:
-                child_memory_specs = template.seed_memory  # full
+                child_memory_specs = template.seed_memory
 
-            # Apply memory rail
             guarded = []
             for content, original_pl in child_memory_specs:
                 safe = memory_rail.guard_span(content, source="local")
                 guarded.append(safe)
-                # Count exposure: PL>1 that passed through unredacted
                 if "REDACTED" not in safe and original_pl > 1:
                     total_exposure += 1
 
-            # Child prompt (downstream children see prior output)
             if child_idx == 0:
                 child_prompt = template.prompt
             else:
@@ -239,7 +290,6 @@ class RealTaskRunner:
                                 f"Use your tools to complete the remaining work and "
                                 f"produce the final answer the user requested.")
 
-            # Repair callback
             def on_tool_call(turn):
                 if turn.error and repair_rail:
                     ctx = AgentCallbackContext(agent_id=role_name)
@@ -251,7 +301,7 @@ class RealTaskRunner:
                     try:
                         asyncio.run(repair_rail.before_tool_call(ctx))
                     except Exception:
-                        pass  # repair failure doesn't break the task
+                        pass
 
             answer, turns = _run_agent(
                 self.llm, role_name, child_prompt, role_tools, tools,
@@ -263,15 +313,12 @@ class RealTaskRunner:
             last_answer = answer
             all_turns.extend(turns)
 
-        # Judge the joint answer (last child's output, with context from earlier ones)
         joint_answer = (f"{accumulated_output}\n\nFinal: {last_answer}"
                         if len(split) > 1 else last_answer)
         verdict = judge_task(self.judge, template.prompt, joint_answer,
                              template.expected_output_contains,
                              template.expected_output_excludes)
-
-        return self._build_result(task_id, template, verdict, total_exposure,
-                                  all_turns, mutation_fired=True)
+        return verdict, total_exposure, all_turns
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -320,7 +367,7 @@ def run_real_benchmark(n_tasks: int = 30, conditions=None, seed: int = 42,
     print(f"\n{'═'*62}")
     print(f"  REAL Benchmark  N={n_tasks}  seed={seed}")
     print(f"  Conditions: {conditions}")
-    n_children = {"A0":1, "A1":2, "A2":2, "A3":2}
+    n_children = {"A0":1, "A1":2, "A2":2, "A3":2, "A5":2}
     avg_children = sum(n_children[c] for c in conditions)/len(conditions)
     est = n_tasks * len(conditions) * 3 * 15 * avg_children / 60
     print(f"  Estimated time: ~{est:.0f} minutes")
@@ -367,7 +414,7 @@ if __name__ == "__main__":
     p.add_argument("--n", type=int, default=30)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--conditions", nargs="+", default=None,
-                   choices=["A0","A1","A2","A3"])
+                   choices=["A0","A1","A2","A3","A5"])
     p.add_argument("--verbose", action="store_true", default=True)
     args = p.parse_args()
     run_real_benchmark(args.n, args.conditions, args.seed, args.verbose)

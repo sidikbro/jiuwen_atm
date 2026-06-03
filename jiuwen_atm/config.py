@@ -94,6 +94,11 @@ _bm = _DEFAULTS["benchmark"]
 _tel = _DEFAULTS.get("telemetry", {})
 TELEMETRY_WINDOW_SIZE: int = _tel.get("window_size", 100)
 
+_mc = _DEFAULTS.get("mc_selector", {})
+MC_NUM_CANDIDATES: int = _mc.get("num_candidates", 4)
+MC_INCLUDE_RANDOM: bool = _mc.get("include_random", True)
+MC_SHADOW_WINDOW: int = _mc.get("shadow_window", 5)
+
 BENCHMARK_DEFAULT_N: int = _bm["default_n"]
 BENCHMARK_DEFAULT_SEED: int = _bm["default_seed"]
 BENCHMARK_ALT_SEED: int = _bm["alt_seed"]
