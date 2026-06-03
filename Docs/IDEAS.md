@@ -148,6 +148,33 @@ bad split FAILS the task.
 - Expectation: a random split breaks >=1 dependency most of the time -> low A1;
   a dependency-aware split -> high A2/A5; the ablation finally separates.
 
+**B18. Tool dependency graph — explicit constraints for the factoriser.**
+Currently the factoriser relies on LLM intuition from tool names to group
+related tools. An explicit `ToolDependencyGraph` declares hard constraints:
+- `requires`: tool B consumes tool A's output (data-flow dependency)
+- `co_locate`: tools X and Y must be on the same agent (transactional safety)
+- `after`: ordering constraint (Y runs only after X succeeds)
+
+The dependency graph feeds into: (a) the factoriser's prompt (as hard
+constraints the proposed split must respect), (b) the I1 gate (reject proposals
+that violate co-location or data-flow), (c) the MC selector's candidate
+generator (only generate dependency-respecting candidates). This is the
+ANALYTICAL complement to the MC selector's EMPIRICAL approach — together they
+form a layered defense: constraints prevent obviously bad splits, LLM proposes
+among the valid ones, MC selection tests and picks the best.
+
+Data structure sketch:
+```python
+tool_dependencies = {
+    "transform": {"requires": ["validate"]},
+    "join":      {"requires": ["fetch_a", "fetch_b"]},
+    "rollback":  {"co_locate": ["write_db"]},
+    "notify":    {"after": ["write_db"]},
+}
+```
+Location: `safety/tool_dependency_graph.py`. ~1 day to implement + wire into
+factoriser prompt + I1 check. Gates the W5 experiment (above).
+
 **Selection-noise fixes that GATE this experiment** (else W=5 is too noisy even here):
 - B8 variance-aware shadow window: shadow until top-2 CI is narrow (cap ~15).
   At W=5 the selector could not resolve a ~13pp difference — it was noise on W2.
