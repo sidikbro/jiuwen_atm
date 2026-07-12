@@ -10,6 +10,8 @@ The arXiv preprint:
 LLM Systems with Capability, State, and Shadow Invariants*
 (Sidik, Levi, Kimhi 2026 — see `atm_acm/` for the LaTeX source).
 
+This project was originally forked from: [sidikbro/jiuwen_atm](https://github.com/sidikbro/jiuwen_atm).
+
 ## Quick start
 
 ```bash
