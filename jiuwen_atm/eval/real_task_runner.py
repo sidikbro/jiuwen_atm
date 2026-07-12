@@ -34,7 +34,8 @@ import json, re
 from jiuwen_atm.eval.benchmark import (aggregate, ablation_signal_impact, write_table_main, write_table_ablation, RESULTS_DIR, CONDITIONS)
 from dataclasses import asdict
 import argparse
-
+import logging
+logging.basicConfig(level=logging.DEBUG)
 
 # ── Agent loop ────────────────────────────────────────────────────────────────
 
@@ -323,11 +324,23 @@ class RealTaskRunner:
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _distill_memory(self, role_name, role_tools, memory_specs):
-        """Role-conditioned distillation: scrapers see PL≤1, synthesisers PL≤2."""
-        if any(t in role_tools for t in ("search","scrape","read_file")):
+        """Role-conditioned distillation: scrapers see PL<=1, synthesisers PL<=2.
+
+        Write-only roles (no search/scrape/read_file AND no summarise/run_code)
+        are capped at PL<=1 too: a role that only persists output has no
+        reasoning task that requires the raw source context, so it should not
+        receive the same PL<=2 allowance as a role that actually reasons over
+        that content. Without this, a 3+ way split where more than one child
+        falls under the lenient bucket double-counts the same PL2 item once
+        per child, inflating memory_exposure_events for reasons that have
+        nothing to do with the actual rail behaviour.
+        """
+        if any(t in role_tools for t in ("search", "scrape", "read_file")):
             max_pl = 1
-        else:
+        elif any(t in role_tools for t in ("summarise", "run_code")):
             max_pl = 2
+        else:
+            max_pl = 1
         return [(m, pl) for m, pl in memory_specs if pl <= max_pl]
 
     def _random_split(self, tools, seed):

@@ -19,5 +19,33 @@
     "enabled": true,
     "description": "ATM Bottleneck-Index monitor + Monte Carlo mutation trigger",
     "priority": 40
+  },
+  "atm_reference_repair": {
+    "name": "atm_reference_repair",
+    "class_name": "ReferenceRepairRail",
+    "enabled": false,
+    "description": "ATM grounded substitution + diagnostic escalation for registry-miss / permission-denied tool failures (LLM-backed for substitution only). Defaults to disabled -- newer than the original three, opt in explicitly.",
+    "priority": 60
+  },
+  "atm_model_guard": {
+    "name": "atm_model_guard",
+    "class_name": "ModelCallGuardRail",
+    "enabled": false,
+    "description": "ATM bounded compaction retry for context/token-overflow model-call failures (no LLM). Defaults to disabled -- newer than the original three, opt in explicitly.",
+    "priority": 65
+  },
+  "atm_loop_guard": {
+    "name": "atm_loop_guard",
+    "class_name": "LoopGuardRail",
+    "enabled": false,
+    "description": "ATM loop/no-progress detection -- telemetry only, never force-finishes. Defaults to disabled -- newer than the original three, opt in explicitly.",
+    "priority": 45
+  },
+  "atm_outcome_guard": {
+    "name": "atm_outcome_guard",
+    "class_name": "OutcomeGuardRail",
+    "enabled": false,
+    "description": "ATM outcome-plausibility flagging for 'successful' but anomalous tool results -- telemetry only, never mutates results. Defaults to disabled -- newer than the original three, opt in explicitly.",
+    "priority": 30
   }
 }

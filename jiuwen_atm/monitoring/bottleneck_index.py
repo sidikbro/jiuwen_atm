@@ -21,13 +21,17 @@ from jiuwen_atm.models import AgentMetrics, BottleneckReport
 class IndexWeights:
     """Bottleneck Index signal weights. Defaults pulled from config/defaults.json
     (alpha=queue, beta=ctx thrash, gamma=tool err, delta=role entropy,
-    eps=retry, zeta=cross-agent wait)."""
+    eps=retry, zeta=cross-agent wait, eta=registry-miss, theta=permission-
+    denied). eta/theta default to 0.0 -- they exist so an operator can opt in
+    to weighting them, but contribute nothing until they do."""
     alpha: float = config.BI_WEIGHTS["alpha"]
     beta:  float = config.BI_WEIGHTS["beta"]
     gamma: float = config.BI_WEIGHTS["gamma"]
     delta: float = config.BI_WEIGHTS["delta"]
     eps:   float = config.BI_WEIGHTS["eps"]
     zeta:  float = config.BI_WEIGHTS["zeta"]
+    eta:   float = field(default_factory=lambda: config.BI_WEIGHTS.get("eta", 0.0))
+    theta: float = field(default_factory=lambda: config.BI_WEIGHTS.get("theta", 0.0))
 
 
 @dataclass
@@ -65,7 +69,9 @@ class BottleneckIndex:
                 + w.gamma * m.tool_error_rate
                 + role_term
                 + w.eps   * m.retry_loop_rate
-                + w.zeta  * min(m.cross_agent_wait / self._MAX_W, 1.0))
+                + w.zeta  * min(m.cross_agent_wait / self._MAX_W, 1.0)
+                + w.eta   * min(m.registry_miss_rate, 1.0)
+                + w.theta * min(m.permission_denied_rate, 1.0))
 
     def record(self, agent_id: str, b: float) -> None:
         h = self._hist[agent_id]
@@ -109,6 +115,8 @@ class BottleneckIndex:
             if metrics.context_thrash > 0.5: signals.append("context_truncation")
             if metrics.retry_loop_rate > 0.3: signals.append("retry_loops")
             if metrics.cross_agent_wait/self._MAX_W > 0.5: signals.append("high_wait_time")
+            if metrics.registry_miss_rate > 0.3: signals.append("high_registry_miss_rate")
+            if metrics.permission_denied_rate > 0.3: signals.append("high_permission_denied_rate")
         return BottleneckReport(agent_id=agent_id, b_i=b, tau=tau,
                                 dominant_signals=signals or ["unknown"],
                                 consecutive_ticks_above_tau=h.consecutive,

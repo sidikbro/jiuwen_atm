@@ -76,6 +76,12 @@ class AgentMetrics:
     role_entropy: float = 0.0
     retry_loop_rate: float = 0.0
     cross_agent_wait: float = 0.0
+    # Split out of tool_error_rate so a registry-miss or a permission-denial
+    # isn't scored the same as a genuinely overloaded worker. Default 0.0 and
+    # BI_WEIGHTS eta/theta default 0.0 too -- additive, opt-in, zero behavior
+    # change for anyone not explicitly recording/weighting them.
+    registry_miss_rate: float = 0.0
+    permission_denied_rate: float = 0.0
     tick: int = 0
 
 

@@ -2,6 +2,8 @@
 from openjiuwen.harness.rails.base import DeepAgentRail  # noqa: F401 (validator marker)
 from jiuwen_atm.rails.tool_repair_rail import ToolRepairRail as _Base
 from jiuwen_atm.integration.runtime import get_llm_client
+from jiuwen_atm.monitoring.event_log import FileEventLog
+import os
 
 
 class ToolRepairRail(_Base):
@@ -22,4 +24,5 @@ class ToolRepairRail(_Base):
                     from jiuwen_atm.llm_client import LLMClientError
                     raise LLMClientError("no model registered")
             llm = _NullLLM()
-        super().__init__(llm_client=llm)
+        log_path = os.environ.get("ATM_LOG_PATH", "./atm_events.jsonl")
+        super().__init__(llm_client=llm, event_log=FileEventLog(log_path))

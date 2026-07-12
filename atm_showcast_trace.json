@@ -10,13 +10,13 @@
       "selected": "random",
       "split": {
         "rand_1": [
-          "run_code",
+          "write_file",
           "scrape",
           "analyse"
         ],
         "rand_2": [
+          "run_code",
           "summarise",
-          "write_file",
           "search"
         ]
       },
@@ -182,13 +182,13 @@
       "selected": "random",
       "split": {
         "rand_1": [
-          "run_code",
+          "write_file",
           "scrape",
           "analyse"
         ],
         "rand_2": [
+          "run_code",
           "summarise",
-          "write_file",
           "search"
         ]
       },

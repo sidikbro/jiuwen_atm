@@ -102,10 +102,11 @@ def build_workloads() -> dict[str, Workload]:
             Phase("write_fix",   "write_file", required=True,  memory_pl=3),
             Phase("document",    "summarise",  required=False, memory_pl=1),
         ],
-        agent_tools=["read_file","summarise","run_code","write_file"],
+        agent_tools=["read_file","summarise","run_code","write_file","search","scrape"],
         child_split={
-            "Code_Analyst":    ["read_file","summarise"],
-            "Code_Executor":   ["run_code","write_file"],
+            "Pipeline_Investigator": ["read_file","search","scrape"],
+            "Fix_Author":            ["summarise","run_code"],
+            "Output_Writer":         ["write_file"],
         },
         base_queue_depth=13.0, base_wait_time=7.0,
     )

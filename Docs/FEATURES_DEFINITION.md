@@ -2,7 +2,7 @@
 
 ## Overview
 
-Three implemented features (A, B, C) are in production.
+Four implemented features (A, B, C, I) are in production.
 Feature D is defined and deferred.
 Features E–H are proposed here for the next planning cycle.
 
@@ -99,6 +99,29 @@ The report is written to `.jiuwenswarm/workspace/agent/privacy_audit_YYYYMMDD.md
 
 ---
 
+## Feature I — Wider Failure-Class Coverage *(implemented)*
+
+**Problem.** ToolRepairRail and MemoryGuardRail are both narrowly (and correctly) scoped: argument-shape repair and privacy redaction. Mapped against the real failure surface of a multi-agent runtime, most classes go uncaught: a call referencing a subagent/tool/model that isn't registered right now gets funnelled into the same "guess corrected args against a bare schema" path as a malformed argument (no ground truth, usually a wasted LLM call); a permission-denied call gets no dedicated handling at all; a context/token-overflow model-call failure is one level above what ToolRepairRail's tool-call hooks can see; a repeated/no-progress tool sequence is only ever addressed by a hard force-finish; and every rail is exception-triggered, so a tool call that returns normally with an implausible (e.g. unexpectedly empty) result is structurally invisible to all of them.
+
+**Solution.** A shared five-tier classifier (`rails/failure_taxonomy.py`) splits `registry_miss` and `permission_denied` out of the original hard/soft/unknown tiers, using openjiuwen's own structured `StatusCode` family (`*_NOT_FOUND`) as the primary signal rather than message-text regex. Four new components handle what ToolRepairRail correctly declines:
+- `ReferenceRepairRail` — grounded substitution for `registry_miss` from a closed, real candidate list (`agent_subagent_names`/`agent_tool_names`, read directly off the live agent via `ctx.agent.deep_config`); `permission_denied` is diagnostic-only, substitution is never attempted for it.
+- `ModelCallGuardRail` — bounded, incremental message-compaction retry for context/token-overflow model-call failures (`before_model_call`/`on_model_exception`).
+- `LoopGuardRail` — detection-only repeated/no-progress signal (`before_task_iteration`); deliberately never force-finishes, so it complements rather than races the host's own circuit breaker.
+- `OutcomeGuardRail` — the one detector that isn't exception-triggered: flags statistically-implausible "successful" results via a rolling per-(agent, tool) baseline (`after_tool_call`, unconditional). Detection-only; never mutates a result.
+
+A new `RepairKnowledgeStore` (JSON-file-backed, atomic writes) gives repair rails a durable, cross-session (failure-signature → confirmed fix) cache, so a previously-solved failure shape doesn't re-spend an LLM call every time. `ToolRepairRail` itself gained a per-call-site repair-attempt budget (anti-oscillation, mirroring the existing `Verifier` cooldown pattern) and now defers `registry_miss`/`permission_denied` entirely to `ReferenceRepairRail` instead of attempting its schema-only guess on tiers it can't actually help with.
+
+**Key components.**
+- `rails/failure_taxonomy.py`, `rails/reference_repair_rail.py`, `rails/model_call_guard_rail.py`, `rails/loop_guard_rail.py`, `rails/outcome_guard_rail.py`, `monitoring/repair_knowledge_store.py`
+- `AgentMetrics`/`IndexWeights` gained `registry_miss_rate`/`permission_denied_rate` and `eta`/`theta` — additive, weights default to `0.0` in `config/defaults.json`, so `BottleneckIndex` behavior is byte-identical for anyone not explicitly opting in
+- Four new extension wrappers (`extensions/atm_reference_repair/`, `atm_model_guard/`, `atm_loop_guard/`, `atm_outcome_guard/`), same no-arg-constructible pattern as the original three, registered in `extensions_config.json` with `enabled: false` by default (newer, opt in explicitly)
+
+**Safety.** No jiuwenswarm source changes required — every new rail reads what it needs (`ctx.agent.deep_config`, `ctx.inputs.messages`) through the same generic `AgentCallbackContext` the original three rails already use, and installs through the same `extensions/` + `load_user_rails()` mechanism. `openjiuwen`'s own callback framework already isolates each rail's exceptions per-callback, so a bug in any of these degrades to "this hook silently did nothing" rather than affecting the host turn.
+
+**Complexity.** Medium (implemented across ~10 new/modified files in `jiuwen_atm`, zero in `jiuwenswarm`). See `tests/test_failure_taxonomy.py`, `tests/test_reference_repair_rail.py`, `tests/test_model_call_guard_rail.py`, `tests/test_loop_guard_rail.py`, `tests/test_outcome_guard_rail.py`, `tests/test_repair_knowledge_store.py`.
+
+---
+
 ## Summary table
 
 | Feature | Problem | Output | Complexity | Target |
@@ -111,6 +134,7 @@ The report is written to `.jiuwenswarm/workspace/agent/privacy_audit_YYYYMMDD.md
 | F | Individual mutations miss fleet-level cause | Fleet bottleneck aggregation | High | MVP 6 |
 | G | Redaction logs not actionable | Privacy audit report | Low | MVP 5 |
 | H | Repair does not learn from failures | Adaptive confidence threshold | Medium | MVP 7 |
+| I | Registry-miss / permission-denied / overflow / loop / silent failures uncaught | Reference, model-call, loop, outcome guard rails + knowledge store | ✅ Done | — |
 
 ---
 

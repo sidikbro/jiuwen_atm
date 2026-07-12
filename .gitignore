@@ -23,6 +23,7 @@ htmlcov/
 .venv/
 venv/
 env/
+.conda-env/
 
 # Eval outputs (regenerated; track table_*.tex if you want them in git but not the bulky JSON)
 jiuwen_atm/eval/results/real/

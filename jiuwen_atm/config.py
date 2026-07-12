@@ -68,11 +68,37 @@ REPAIR_ISOLATED_CONTEXT_TOKENS: int = _trr["isolated_context_tokens"]
 REPAIR_UNKNOWN_THRESHOLD: float = _trr.get("unknown_confidence_threshold", 0.90)
 REPAIR_SEMANTIC_CHECK: bool = _trr.get("semantic_check_enabled", False)
 REPAIR_CONTEXT_EXAMPLES_MAX: int = _trr.get("context_examples_max", 5)
+REPAIR_MAX_ATTEMPTS_PER_CALL_SITE: int = _trr.get("max_repair_attempts_per_call_site", 3)
 
 _mgr = _DEFAULTS["memory_guard_rail"]
 TRUST_CAPS: dict[str, int] = {k: v for k, v in _mgr["trust_caps"].items()
                               if not k.startswith("_")}
 PL_LEVELS: list[int] = list(_mgr["pl_levels"])
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Reference-repair / model-call / loop / outcome guard rails
+# ──────────────────────────────────────────────────────────────────────────────
+_rrr = _DEFAULTS.get("reference_repair_rail", {})
+REFERENCE_REPAIR_CONFIDENCE_THRESHOLD: float = _rrr.get("confidence_threshold", 0.8)
+REFERENCE_REPAIR_BUDGET_TOKENS: int = _rrr.get("repair_budget_tokens", 512)
+REFERENCE_REPAIR_MAX_ATTEMPTS_PER_CALL_SITE: int = _rrr.get("max_repair_attempts_per_call_site", 3)
+
+_mcgr = _DEFAULTS.get("model_call_guard_rail", {})
+MODEL_GUARD_MAX_DROP_FRACTION: float = _mcgr.get("max_drop_fraction", 0.5)
+MODEL_GUARD_MIN_MESSAGES_KEPT: int = _mcgr.get("min_messages_kept", 2)
+
+_lgr = _DEFAULTS.get("loop_guard_rail", {})
+LOOP_GUARD_WINDOW_SIZE: int = _lgr.get("window_size", 6)
+LOOP_GUARD_REPEAT_THRESHOLD: int = _lgr.get("repeat_threshold", 3)
+
+_ogr = _DEFAULTS.get("outcome_guard_rail", {})
+OUTCOME_GUARD_MIN_BASELINE_SAMPLES: int = _ogr.get("min_baseline_samples", 5)
+OUTCOME_GUARD_EMPTY_RATE_BASELINE_MAX: float = _ogr.get("empty_rate_baseline_max", 0.2)
+OUTCOME_GUARD_ANOMALY_ZSCORE_THRESHOLD: float = _ogr.get("anomaly_zscore_threshold", 2.5)
+
+_rks = _DEFAULTS.get("repair_knowledge_store", {})
+REPAIR_KNOWLEDGE_STORE_PATH: str = _rks.get("path", "./atm_repair_knowledge.json")
+REPAIR_KNOWLEDGE_STORE_MAX_ENTRIES_PER_SIGNATURE: int = _rks.get("max_entries_per_signature", 3)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -170,9 +196,27 @@ def _rebind() -> None:
     g["REPAIR_CONFIDENCE_THRESHOLD"] = _trr["confidence_threshold"]
     g["REPAIR_BUDGET_TOKENS"] = _trr["repair_budget_tokens"]
     g["REPAIR_ISOLATED_CONTEXT_TOKENS"] = _trr["isolated_context_tokens"]
+    g["REPAIR_MAX_ATTEMPTS_PER_CALL_SITE"] = _trr.get("max_repair_attempts_per_call_site", 3)
     _mgr = _DEFAULTS["memory_guard_rail"]
     g["TRUST_CAPS"] = {k: v for k, v in _mgr["trust_caps"].items() if not k.startswith("_")}
     g["PL_LEVELS"] = list(_mgr["pl_levels"])
+    _rrr = _DEFAULTS.get("reference_repair_rail", {})
+    g["REFERENCE_REPAIR_CONFIDENCE_THRESHOLD"] = _rrr.get("confidence_threshold", 0.8)
+    g["REFERENCE_REPAIR_BUDGET_TOKENS"] = _rrr.get("repair_budget_tokens", 512)
+    g["REFERENCE_REPAIR_MAX_ATTEMPTS_PER_CALL_SITE"] = _rrr.get("max_repair_attempts_per_call_site", 3)
+    _mcgr = _DEFAULTS.get("model_call_guard_rail", {})
+    g["MODEL_GUARD_MAX_DROP_FRACTION"] = _mcgr.get("max_drop_fraction", 0.5)
+    g["MODEL_GUARD_MIN_MESSAGES_KEPT"] = _mcgr.get("min_messages_kept", 2)
+    _lgr = _DEFAULTS.get("loop_guard_rail", {})
+    g["LOOP_GUARD_WINDOW_SIZE"] = _lgr.get("window_size", 6)
+    g["LOOP_GUARD_REPEAT_THRESHOLD"] = _lgr.get("repeat_threshold", 3)
+    _ogr = _DEFAULTS.get("outcome_guard_rail", {})
+    g["OUTCOME_GUARD_MIN_BASELINE_SAMPLES"] = _ogr.get("min_baseline_samples", 5)
+    g["OUTCOME_GUARD_EMPTY_RATE_BASELINE_MAX"] = _ogr.get("empty_rate_baseline_max", 0.2)
+    g["OUTCOME_GUARD_ANOMALY_ZSCORE_THRESHOLD"] = _ogr.get("anomaly_zscore_threshold", 2.5)
+    _rks = _DEFAULTS.get("repair_knowledge_store", {})
+    g["REPAIR_KNOWLEDGE_STORE_PATH"] = _rks.get("path", "./atm_repair_knowledge.json")
+    g["REPAIR_KNOWLEDGE_STORE_MAX_ENTRIES_PER_SIGNATURE"] = _rks.get("max_entries_per_signature", 3)
 
 
 def as_dict() -> dict:

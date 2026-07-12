@@ -12,12 +12,12 @@
 | Python | 3.11 | `python --version` |
 | Conda env | `jiuwen-atm` | `conda activate jiuwen-atm` |
 | openjiuwen (agent-core) | develop branch | `python -c "from openjiuwen.harness.rails.base import DeepAgentRail; print('OK')"` |
-| jiuwenswarm | cloned locally | `C:\Users\s00565604\PycharmProjects\jiuwenswarm` |
+| jiuwenswarm | cloned locally | `<your_path>\jiuwenswarm` |
 | pip deps | jsonschema, rich, numpy, pydantic, pytest | installed by `pip install -e .` |
 
 **openjiuwen** was installed from the `agent-core` repo (branch `develop`):
 ```powershell
-cd C:\Users\s00565604\PycharmProjects\agent-core
+cd <your_path>\agent-core
 pip install -e .
 ```
 
@@ -26,7 +26,7 @@ pip install -e .
 ## 2. Install jiuwen_atm
 
 ```powershell
-cd C:\Users\s00565604\PycharmProjects\jiuwen_atm
+cd <your_path>\jiuwen_atm
 pip install -e .
 ```
 
@@ -108,14 +108,14 @@ The extensions go to the **runtime workspace directory**, NOT the jiuwenswarm
 source tree:
 
 ```powershell
-# Find the workspace path (should be C:\Users\s00565604\.jiuwenswarm\agent\workspace)
+# Find the workspace path (should be <home_dir>\.jiuwenswarm\agent\workspace)
 python -c "from jiuwenswarm.common.utils import get_agent_workspace_dir; print(get_agent_workspace_dir())"
 
 # Copy (or use install.py --ext-only which does this automatically)
-$ws = "C:\Users\s00565604\.jiuwenswarm\agent\workspace\extensions"
+$ws = "<home_dir>\.jiuwenswarm\agent\workspace\extensions"
 New-Item -ItemType Directory -Path $ws -Force
 
-$src = "C:\Users\s00565604\PycharmProjects\jiuwen_atm\extensions"
+$src = "<your_path>\jiuwen_atm\extensions"
 Copy-Item "$src\atm_memory_guard" -Destination $ws -Recurse -Force
 Copy-Item "$src\atm_monitor" -Destination $ws -Recurse -Force
 Copy-Item "$src\atm_tool_repair" -Destination $ws -Recurse -Force
@@ -127,7 +127,7 @@ jiuwenswarm's own Python package, not the RailManager directory.
 
 Verify:
 ```powershell
-Get-ChildItem "C:\Users\s00565604\.jiuwenswarm\agent\workspace\extensions"
+Get-ChildItem "<home_dir>\.jiuwenswarm\agent\workspace\extensions"
 ```
 Should show: `atm_memory_guard/`, `atm_monitor/`, `atm_tool_repair/`,
 `extensions_config.json`.
@@ -157,7 +157,7 @@ jiuwen_atm is not installed, so it's safe to commit.
 The LLM adapter assumes `await model.invoke(messages=[...])`. Confirm:
 
 ```powershell
-Get-ChildItem -Path C:\Users\s00565604\.conda\envs\jiuwen-atm\Lib\site-packages\openjiuwen -Recurse -Filter *.py | Select-String -Pattern "async def invoke" | Select-Object Path,LineNumber,Line
+Get-ChildItem -Path <home_dir>\.conda\envs\jiuwen-atm\Lib\site-packages\openjiuwen -Recurse -Filter *.py | Select-String -Pattern "async def invoke" | Select-Object Path,LineNumber,Line
 ```
 
 If the signature differs from `invoke(messages=...)`, adjust the single method
@@ -270,7 +270,7 @@ jiuwen_atm/                              ← repo root
 conda activate jiuwen-atm
 
 # install / update
-cd C:\Users\s00565604\PycharmProjects\jiuwen_atm
+cd <your_path>\jiuwen_atm
 pip install -e .
 
 # all-in-one (install + test + extensions + demo)

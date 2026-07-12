@@ -240,6 +240,52 @@ class TestMemoryGuardRail:
         assert "sk-totally-public-123" not in result
 
 
+class TestToolRepairDeferralAndBudget:
+    """Feature: ToolRepairRail defers registry_miss/permission_denied to
+    ReferenceRepairRail, and caps repeated repair attempts on the same
+    call site (anti-oscillation)."""
+
+    @pytest.fixture
+    def log(self): return InMemoryEventLog()
+
+    @pytest.fixture
+    def mock_llm(self): return MockLLMClient()
+
+    def test_registry_miss_is_deferred_not_repaired(self, mock_llm, log):
+        rail = ToolRepairRail(mock_llm, log)
+        ctx = make_ctx(exc_type="BaseError",
+                       exc_summary="Subagent spec not found: general-purpose")
+        ctx.tool_inputs.exception_status = "DEEPAGENT_CREATE_SUBAGENT_NOT_FOUND"
+        run(rail.before_tool_call(ctx))
+        assert not ctx.tool_inputs.repair_applied
+        assert mock_llm.call_count == 0
+        assert len(log.query(event_type="tool_repair_deferred")) == 1
+
+    def test_permission_denied_is_deferred_not_repaired(self, mock_llm, log):
+        rail = ToolRepairRail(mock_llm, log)
+        ctx = make_ctx(exc_type="PermissionDeniedError", exc_summary="not permitted")
+        run(rail.before_tool_call(ctx))
+        assert not ctx.tool_inputs.repair_applied
+        assert mock_llm.call_count == 0
+
+    def test_repair_budget_exhausts_after_repeated_attempts(self, log):
+        mock_llm = MockLLMClient()
+        mock_llm.register("_RepairResponse", _RepairResponse(
+            corrected_args={"query": "still wrong"}, confidence=0.9, explanation="x"))
+        rail = ToolRepairRail(mock_llm, log)
+        rail._max_attempts_per_call_site = 2
+        for _ in range(4):
+            ctx = make_ctx(exc_type="ValidationError", exc_summary="expected str got int")
+            run(rail.before_tool_call(ctx))
+        assert len(log.query(event_type="tool_repair_budget_exhausted")) == 2  # attempts 3 and 4
+
+    def test_success_resets_the_budget(self, mock_llm, log):
+        rail = ToolRepairRail(mock_llm, log)
+        rail._repair_attempts[("agent_1", "search")] = 5
+        run(rail.after_tool_call(make_ctx(tool_name="search")))  # no exception -> success
+        assert ("agent_1", "search") not in rail._repair_attempts
+
+
 class TestUnknownTier:
     """Tests for the UNKNOWN exception tier (BIR Ext.1)."""
 

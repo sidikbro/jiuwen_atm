@@ -1,5 +1,5 @@
-# ATM monitor rail: per-step Bottleneck Index + Monte Carlo mutation trigger.
-from openjiuwen.harness.rails.base import DeepAgentRail  # noqa: F401 (validator marker)
+from jiuwen_atm.monitoring.event_log import FileEventLog
+import os
 from jiuwen_atm.integration.atm_monitor_rail import ATMMonitorRail as _Base
 
 
@@ -8,4 +8,5 @@ class ATMMonitorRail(_Base):
     priority: int = 40
 
     def __init__(self):
-        super().__init__()
+        log_path = os.environ.get("ATM_LOG_PATH", "./atm_events.jsonl")
+        super().__init__(event_log=FileEventLog(log_path))

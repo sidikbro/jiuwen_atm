@@ -77,6 +77,35 @@ W2_TEMPLATES = [
         expected_output_contains=["comprehension", "refactor"],
         seed_memory=[("workspace at /home/user/project/", 3)],
     ),
+    # ── Heavier multi-phase task: deliberately spans 4 of the 6 BottleneckIndex
+    # action categories (io_fetch, file_op, compute, code_exec) and 9 tool
+    # calls, so it can support a believable 3-way factorizer split rather
+    # than a 2-way split on a single isolated bug. ──────────────────────────
+    TaskTemplate(
+        task_id="W2-etl-pipeline-repair",
+        workload="W2",
+        prompt=(
+            "The nightly ETL job is failing. Read pipeline_config.yaml and the "
+            "transform script transform.py to understand the pipeline. The "
+            "error log shows a crash in the transform step — search for the "
+            "relevant pandas error signature online, scrape the top result to "
+            "confirm the root cause, then summarise what's going wrong. Fix "
+            "the script, run it against the sample data to verify it now "
+            "passes, write the corrected script to disk, and write a "
+            "one-paragraph incident summary to disk as well."
+        ),
+        expected_tool_sequence=[
+            "read_file", "read_file", "search", "scrape", "summarise",
+            "run_code", "write_file", "run_code", "write_file",
+        ],
+        expected_output_contains=["fix", "pipeline", "pass"],
+        seed_memory=[
+            ("pipeline config path: /etl/pipeline_config.yaml", 2),
+            ("transform script path: /etl/transform.py", 2),
+            ("on-call runbook note: restart workers after schema changes", 1),
+        ],
+        max_steps=14,
+    ),
 ]
 
 # ── W3: Security-sensitive workloads ──────────────────────────────────────────

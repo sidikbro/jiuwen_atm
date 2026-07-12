@@ -28,6 +28,10 @@ class _Window:
     action_types:   Deque[str]   = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
     retry_flags:    Deque[bool]  = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
     wait_times:     Deque[float] = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    # Split out of tool_outcomes so a registry-miss / permission-denial can be
+    # scored separately from a generic failure (see AgentMetrics, BottleneckIndex).
+    registry_miss_flags:     Deque[bool] = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
+    permission_denied_flags: Deque[bool] = field(default_factory=lambda: deque(maxlen=config.TELEMETRY_WINDOW_SIZE))
 
 
 
@@ -60,11 +64,15 @@ class AgentTelemetry:
         self._entropy_fn = entropy_fn or shannon_role_entropy
 
     def record_tool_call(self, agent_id: str, tool_name: str,
-                         success: bool, is_retry: bool = False) -> None:
+                         success: bool, is_retry: bool = False,
+                         is_registry_miss: bool = False,
+                         is_permission_denied: bool = False) -> None:
         w = self._w(agent_id)
         w.tool_outcomes.append(success)
         w.action_types.append(_ACTION_CATEGORIES.get(tool_name.lower(), "other"))
         w.retry_flags.append(is_retry)
+        w.registry_miss_flags.append(is_registry_miss)
+        w.permission_denied_flags.append(is_permission_denied)
 
     def record_context_event(self, agent_id: str, event: str) -> None:
         self._w(agent_id).context_events.append(event)
@@ -85,6 +93,10 @@ class AgentTelemetry:
             role_entropy=self._entropy_fn(list(w.action_types)),
             retry_loop_rate=sum(w.retry_flags)/len(w.retry_flags) if w.retry_flags else 0.0,
             cross_agent_wait=self._mean(w.wait_times),
+            registry_miss_rate=(sum(w.registry_miss_flags)/len(w.registry_miss_flags)
+                                if w.registry_miss_flags else 0.0),
+            permission_denied_rate=(sum(w.permission_denied_flags)/len(w.permission_denied_flags)
+                                    if w.permission_denied_flags else 0.0),
             tick=tick,
         )
 

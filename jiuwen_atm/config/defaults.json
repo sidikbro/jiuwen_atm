@@ -1,20 +1,24 @@
 {
   "_comment": "Single source of truth for all ATM constants and configuration. Values here are imported by jiuwen_atm/config.py and exposed as typed module-level constants. Override via environment variables for the LLM section, or via jiuwen_atm.config.load_overrides() for experiments.",
   "bottleneck_index": {
-    "_comment": "Six-signal Bottleneck Index. Weights sum to 1.0 by convention but the BottleneckIndex implementation does not enforce normalisation.",
+    "_comment": "Bottleneck Index. Original six signal weights sum to 1.0 by convention (implementation does not enforce normalisation). eta/theta are two additive, opt-in signals split out of the original generic tool_error_rate (gamma) so a registry-miss or a permission-denial doesn't get treated the same as a genuinely overloaded worker -- both default to 0.0 so existing deployments see zero behavior change until an operator explicitly raises them.",
     "weights": {
       "alpha": 0.2,
       "_alpha": "queue depth (Q_i)",
       "beta": 0.15,
       "_beta": "context thrash (C_i)",
       "gamma": 0.2,
-      "_gamma": "tool error rate (E_i)",
+      "_gamma": "tool error rate (E_i) -- argument-shape / soft / unknown failures only now that eta/theta split out",
       "delta": 0.2,
       "_delta": "role entropy (H_i)",
       "eps": 0.15,
       "_eps": "retry loop rate (R_i)",
       "zeta": 0.1,
-      "_zeta": "cross-agent wait (W_i)"
+      "_zeta": "cross-agent wait (W_i)",
+      "eta": 0.0,
+      "_eta": "registry-miss rate -- off by default; splitting a role doesn't fix a capability that doesn't exist, so this should not feed the existing Monte-Carlo-split trigger without an operator opting in",
+      "theta": 0.0,
+      "_theta": "permission-denied rate -- off by default; a policy boundary should never be treated as an overload symptom to route around"
     },
     "warmup_ticks": 20,
     "trigger_k": 3,
@@ -35,7 +39,37 @@
     "isolated_context_tokens": 512,
     "unknown_confidence_threshold": 0.9,
     "semantic_check_enabled": false,
-    "context_examples_max": 5
+    "context_examples_max": 5,
+    "max_repair_attempts_per_call_site": 3,
+    "_max_repair_attempts_per_call_site": "Anti-oscillation: once the same (agent, tool) call site has been repaired-and-retried this many times, stop trying and escalate instead."
+  },
+  "reference_repair_rail": {
+    "_comment": "Feature: grounded substitution for registry-miss / permission-denied failures (a named resource -- subagent, tool, model -- that isn't registered right now, or a call refused by policy).",
+    "confidence_threshold": 0.8,
+    "repair_budget_tokens": 512,
+    "max_repair_attempts_per_call_site": 3
+  },
+  "model_call_guard_rail": {
+    "_comment": "Feature: bounded context/token-overflow compaction on model-call failure.",
+    "max_drop_fraction": 0.5,
+    "_max_drop_fraction": "Never drop more than this fraction of messages in one compaction pass.",
+    "min_messages_kept": 2
+  },
+  "loop_guard_rail": {
+    "_comment": "Feature: detection-only (no force-finish) signal for repeated/no-progress tool-call sequences across task iterations. Complements, does not replace, the host's own circuit breaker.",
+    "window_size": 6,
+    "repeat_threshold": 3
+  },
+  "outcome_guard_rail": {
+    "_comment": "Feature: flags statistically-implausible 'successful' tool results (e.g. empty where this (agent, tool) pair is almost always non-empty). Detection-only -- never mutates the result.",
+    "min_baseline_samples": 5,
+    "empty_rate_baseline_max": 0.2,
+    "anomaly_zscore_threshold": 2.5
+  },
+  "repair_knowledge_store": {
+    "_comment": "Durable cross-session (failure-signature -> confirmed fix) store, replacing the in-memory-only ring buffer. JSON file, atomic write.",
+    "path": "./atm_repair_knowledge.json",
+    "max_entries_per_signature": 3
   },
   "memory_guard_rail": {
     "_comment": "Trust caps: maximum PL that an endpoint of the given category may receive.",

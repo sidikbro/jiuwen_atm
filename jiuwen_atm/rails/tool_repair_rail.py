@@ -1,16 +1,21 @@
 """Feature A: Tool-Call Diagnostic Repair Rail.
 
-Integration point: register as before_tool_call + after_tool_call Rail.
+Integration point: register as on_tool_exception + before_tool_call +
+after_tool_call Rail.
 
 In LIVE_MODE (openjiuwen installed):
-  before_tool_call validates ctx.inputs.tool_args against schema proactively.
-  on_tool_exception intercepts failures, classifies, repairs, retries.
-  (The separate on_tool_exception hook is the correct live integration point;
-  before_tool_call handles proactive schema validation.)
+  on_tool_exception is the real integration point — it fires when a tool
+  call raises, with ctx.exception populated. before_tool_call runs before
+  the tool executes, so ctx.exception is never set there; it is a no-op
+  in live mode.
 
 In test mode (stub ctx):
   before_tool_call reads ctx.tool_inputs.exception_type which tests set
-  directly to simulate a failure scenario.
+  directly to simulate a failure scenario, since the stub has no separate
+  on_tool_exception dispatch.
+
+Both hooks funnel into _handle_failure() to avoid duplicating the
+classify/repair/log logic.
 
 All ctx access goes through base_compat accessor functions — never
 access ctx.tool_inputs or ctx.inputs directly from Rail methods.
@@ -18,7 +23,6 @@ access ctx.tool_inputs or ctx.inputs directly from Rail methods.
 from __future__ import annotations
 import json
 import logging
-import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -28,7 +32,9 @@ from jiuwen_atm.rails.base_compat import (
     DeepAgentRail, AgentCallbackContext,
     tool_name, exception_type, exception_summary, tool_args,
     agent_id, set_corrected_args, mark_repair_applied, is_repair_applied,
+    request_retry, exception_status_name,
 )
+from jiuwen_atm.rails.failure_taxonomy import classify as _classify_impl
 from jiuwen_atm.llm_client import LLMClient, LLMClientError
 from jiuwen_atm.monitoring.event_log import EventLog, InMemoryEventLog
 
@@ -37,34 +43,22 @@ logger = logging.getLogger(__name__)
 REPAIR_THRESHOLD = config.REPAIR_CONFIDENCE_THRESHOLD
 REPAIR_UNKNOWN_THRESHOLD = config.REPAIR_UNKNOWN_THRESHOLD
 REPAIR_MAX_TOKENS = config.REPAIR_BUDGET_TOKENS
+REPAIR_MAX_ATTEMPTS_PER_CALL_SITE = config.REPAIR_MAX_ATTEMPTS_PER_CALL_SITE
 
-_HARD_TYPES = frozenset({
-    "ValidationError","JSONDecodeError","ValueError","TypeError",
-    "KeyError","AttributeError","SchemaError","ParseError",
-    "InvalidArgumentError","ToolArgumentError",
-})
-_SOFT_TYPES = frozenset({
-    "TimeoutError","ConnectionError","ConnectionResetError",
-    "ConnectionRefusedError","HTTPError","ReadTimeout",
-    "ConnectTimeout","RateLimitError","ServiceUnavailableError",
-})
-_HARD_PATTERNS = [
-    r"expected .* got", r"required field", r"invalid.*argument",
-    r"cannot parse", r"malformed", r"missing.*parameter",
-    r"unexpected.*type", r"does not match schema",
-]
+# Tiers this rail declines and leaves entirely to ReferenceRepairRail, which
+# has the grounded-candidate-list logic those failures actually need. Guessing
+# corrected *arguments* against a bare schema can't fix "this name doesn't
+# exist" or "this call was refused by policy" -- attempting to here would
+# just burn an LLM call to (at best) rediscover that it can't help.
+_DEFERRED_TIERS = frozenset({"registry_miss", "permission_denied"})
 
 
-def _classify(exc_type: str, exc_summary: str) -> str:
-    """Three-way classification. UNKNOWN is the long tail: not provably
-    transient (soft) nor a recognised arg problem (hard). We still attempt
-    repair on UNKNOWN, but demand a higher confidence (see config
-    unknown_confidence_threshold), so the worst case stays fail-equal."""
-    if exc_type in _SOFT_TYPES: return "soft"
-    if exc_type in _HARD_TYPES: return "hard"
-    for p in _HARD_PATTERNS:
-        if re.search(p, exc_summary.lower()): return "hard"
-    return "unknown"
+def _classify(exc_type: str, exc_summary: str, status_name: str = "") -> str:
+    """Backward-compatible wrapper around the shared taxonomy classifier
+    (jiuwen_atm.rails.failure_taxonomy). Kept here, under the original name
+    and 2-arg call shape, because existing callers/tests import `_classify`
+    from this module directly."""
+    return _classify_impl(exc_type, exc_summary, status_name)
 
 
 class _RepairResponse(BaseModel):
@@ -112,20 +106,54 @@ class ToolRepairRail(DeepAgentRail):
         self._ctx_examples_max = config.REPAIR_CONTEXT_EXAMPLES_MAX
         # context-aware repair: per-(agent,tool) ring of recent successful args
         self._recent_success: dict[tuple, list[dict]] = {}
+        # anti-oscillation: caps how many times the same call site can be
+        # "repaired" and retried before we stop trying and just escalate.
+        # Without this, a repair that keeps producing a different-but-still-
+        # wrong result could retry indefinitely.
+        self._repair_attempts: dict[tuple, int] = {}
+        self._max_attempts_per_call_site = REPAIR_MAX_ATTEMPTS_PER_CALL_SITE
 
     async def before_tool_call(self, ctx) -> None:
-        """In test mode: reads exception_type set on stub.
-           In live mode: proactive schema validation before execution."""
+        """Test-mode entry point: stub tests set exception_type directly on
+        ctx.tool_inputs to simulate a prior failure. In live mode ctx.exception
+        is never set here (the tool hasn't run yet), so this is a no-op and
+        on_tool_exception below is the real integration point."""
+        if not exception_type(ctx):
+            return
+        await self._handle_failure(ctx)
+
+    async def on_tool_exception(self, ctx) -> None:
+        """Live integration point: fires when a tool call raises."""
+        await self._handle_failure(ctx)
+
+    async def _handle_failure(self, ctx) -> None:
         exc_t = exception_type(ctx)
         if not exc_t:
-            return  # no prior failure, proceed normally
+            return  # no failure, nothing to repair
 
-        tier = _classify(exc_t, exception_summary(ctx))
+        tname = tool_name(ctx)
+        tier = _classify(exc_t, exception_summary(ctx), exception_status_name(ctx))
         aid = agent_id(ctx)
 
         if tier == "soft":
             self._log.record("tool_repair_skipped", agent_id=aid,
-                             reason="soft_failure", tool=tool_name(ctx))
+                             reason="soft_failure", tool=tname)
+            return
+
+        if tier in _DEFERRED_TIERS:
+            # Not an argument-shape problem -- ReferenceRepairRail owns this
+            # tier (it has the grounded candidate list this needs; guessing
+            # against a bare schema can't fix "this name doesn't exist").
+            self._log.record("tool_repair_deferred", agent_id=aid,
+                             tool=tname, tier=tier)
+            return
+
+        site = (aid, tname)
+        attempts = self._repair_attempts.get(site, 0) + 1
+        self._repair_attempts[site] = attempts
+        if attempts > self._max_attempts_per_call_site:
+            self._log.record("tool_repair_budget_exhausted", agent_id=aid,
+                             tool=tname, attempts=attempts)
             return
 
         # UNKNOWN exceptions: still attempt repair, but demand stronger
@@ -134,7 +162,7 @@ class ToolRepairRail(DeepAgentRail):
         gate = self._unknown_threshold if tier == "unknown" else self._threshold
 
         self._log.record("tool_repair_attempt", agent_id=aid,
-                         tool=tool_name(ctx), exc=exc_t, tier=tier, gate=gate)
+                         tool=tname, exc=exc_t, tier=tier, gate=gate, attempt=attempts)
 
         args = tool_args(ctx)
         schema = args.pop("_schema", {}) if "_schema" in args else {}
@@ -144,6 +172,7 @@ class ToolRepairRail(DeepAgentRail):
                                       gate=gate, examples=examples)
         if repaired:
             set_corrected_args(ctx, repaired["args"])
+            request_retry(ctx)
             self._log.record("tool_repair_success", agent_id=aid,
                              tool=tool_name(ctx), confidence=repaired["confidence"])
         else:
@@ -162,6 +191,8 @@ class ToolRepairRail(DeepAgentRail):
                 ring.append({k: v for k, v in args.items() if k != "_schema"})
                 if len(ring) > self._ctx_examples_max:
                     ring.pop(0)
+            # Call site is healthy again -- clear its repair-attempt budget.
+            self._repair_attempts.pop(key, None)
         self._log.record("tool_call_outcome", agent_id=agent_id(ctx),
                          tool=tool_name(ctx), success=succeeded,
                          repair_applied=is_repair_applied(ctx))

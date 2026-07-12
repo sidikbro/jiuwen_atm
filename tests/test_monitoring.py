@@ -119,6 +119,29 @@ class TestSignalCoverage:
         bi = BottleneckIndex()
         assert bi.compute(self._metric(cross_agent_wait=10.0)) > 0
 
+    def test_new_signals_default_to_zero_weight_no_behavior_change(self):
+        """registry_miss_rate/permission_denied_rate must contribute nothing
+        to B_i unless an operator explicitly raises eta/theta -- otherwise
+        every existing deployment's behavior would silently change."""
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
+        bi = BottleneckIndex()
+        assert bi.w.eta == 0.0
+        assert bi.w.theta == 0.0
+        baseline = bi.compute(self._metric())
+        with_new_signals = bi.compute(self._metric(registry_miss_rate=1.0,
+                                                    permission_denied_rate=1.0))
+        assert with_new_signals == baseline
+
+    def test_registry_miss_signal_contributes_once_weighted(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex, IndexWeights
+        bi = BottleneckIndex(weights=IndexWeights(eta=0.2))
+        assert bi.compute(self._metric(registry_miss_rate=1.0)) > 0
+
+    def test_permission_denied_signal_contributes_once_weighted(self):
+        from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex, IndexWeights
+        bi = BottleneckIndex(weights=IndexWeights(theta=0.2))
+        assert bi.compute(self._metric(permission_denied_rate=1.0)) > 0
+
     def test_all_six_signals_sum(self):
         """Full-overload metric should sum close to the total weight mass."""
         from jiuwen_atm.monitoring.bottleneck_index import BottleneckIndex
